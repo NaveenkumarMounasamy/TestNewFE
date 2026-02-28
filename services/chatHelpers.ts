@@ -1,0 +1,60 @@
+import type { ChatHistoryItem, ChatSessionItem } from '../types/api';
+import type { Message } from '../types';
+
+/** Format ISO timestamp to short time for display */
+export function formatMessageTime(iso: string): string {
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return iso;
+  }
+}
+
+/** Format ISO to relative or short date for session list */
+export function formatSessionTime(iso: string): string {
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    const now = new Date();
+    const diffMs = now.getTime() - d.getTime();
+    const diffDays = Math.floor(diffMs / (24 * 60 * 60 * 1000));
+    if (diffDays === 0) return 'TODAY, ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (diffDays === 1) return 'YESTERDAY, ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (diffDays < 7) return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase();
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase();
+  } catch {
+    return iso;
+  }
+}
+
+/** MessageRole: 0 User, 1 Assistant, 2 System -> map to 'user' | 'ai' for UI */
+export function historyItemToMessage(item: ChatHistoryItem): Message {
+  return {
+    id: item.id,
+    role: item.role === 1 ? 'ai' : 'user',
+    content: item.content,
+    timestamp: formatMessageTime(item.timestamp),
+    references: item.references?.length
+      ? item.references.map((r) => ({ fileName: r.fileName, excerpt: r.excerpt, downloadUrl: r.downloadUrl ?? null }))
+      : undefined,
+  };
+}
+
+/** UI-friendly session for sidebar (from API or mock) */
+export interface SessionDisplay {
+  id: string;
+  name: string;
+  lastActive: string;
+  messageCount: number;
+}
+
+export function sessionItemToDisplay(s: ChatSessionItem): SessionDisplay {
+  return {
+    id: s.sessionId,
+    name: s.sessionName,
+    lastActive: formatSessionTime(s.lastActivityAt),
+    messageCount: s.messageCount,
+  };
+}

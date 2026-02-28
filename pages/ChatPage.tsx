@@ -1,0 +1,337 @@
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { sendMessage as apiSendMessage, getChatHistory, getSessions, createSession, submitFeedback } from '../services/chatApi';
+import { historyItemToMessage, sessionItemToDisplay, formatMessageTime, type SessionDisplay } from '../services/chatHelpers';
+import { Message } from '../types';
+import type { SendMessageResponse } from '../types/api';
+
+function ChatPage(): React.ReactElement {
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [sessionName, setSessionName] = useState<string>('New Session');
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [sessions, setSessions] = useState<SessionDisplay[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
+  const [inputValue, setInputValue] = useState('');
+  const [isTyping, setIsTyping] = useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [feedbackSubmitted, setFeedbackSubmitted] = useState<Set<string>>(new Set());
+  const [toast, setToast] = useState<string | null>(null);
+  const [newSessionLoading, setNewSessionLoading] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const loadSessions = useCallback(async () => {
+    setSessionsLoading(true);
+    setSessionsError(null);
+    try {
+      const list = await getSessions(1, 10);
+      setSessions(list.map(sessionItemToDisplay));
+    } catch {
+      setSessions([]);
+      setSessionsError('Unable to load sessions');
+    } finally {
+      setSessionsLoading(false);
+    }
+  }, []);
+
+  const loadHistory = useCallback(async (sid: string) => {
+    try {
+      const list = await getChatHistory(sid);
+      setMessages(list.map(historyItemToMessage));
+    } catch {
+      setMessages([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSessions();
+  }, [loadSessions]);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages, isTyping]);
+
+  const handleNewSession = async () => {
+    if (newSessionLoading) return;
+    setNewSessionLoading(true);
+    try {
+      const session = await createSession('New Chat');
+      setSessionId(session.sessionId);
+      setSessionName(session.sessionName || 'New Session');
+      setMessages([]);
+      setIsSidebarOpen(false);
+      loadSessions();
+    } catch {
+      setSessionId(null);
+      setSessionName('New Session');
+      setMessages([]);
+      setIsSidebarOpen(false);
+      setToast('Could not create session');
+      setTimeout(() => setToast(null), 3000);
+    } finally {
+      setNewSessionLoading(false);
+    }
+  };
+
+  const handleSelectSession = (s: SessionDisplay) => {
+    setSessionId(s.id);
+    setSessionName(s.name);
+    loadHistory(s.id);
+    setIsSidebarOpen(false);
+  };
+
+  const handleSend = async () => {
+    const text = inputValue.trim();
+    if (!text) return;
+
+    const userMessage: Message = {
+      id: `msg-${Date.now()}-user`,
+      role: 'user',
+      content: text,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
+    setMessages((prev) => [...prev, userMessage]);
+    setInputValue('');
+    setIsTyping(true);
+
+    try {
+      const res: SendMessageResponse = await apiSendMessage({
+        sessionId,
+        message: text.slice(0, 4000),
+        streamResponse: false,
+      });
+      if (res.sessionId) setSessionId(res.sessionId);
+      const aiMessage: Message = {
+        id: res.messageId,
+        role: 'ai',
+        content: res.response,
+        timestamp: formatMessageTime(res.timestamp),
+        references: res.references?.map((r) => ({ fileName: r.fileName, excerpt: r.excerpt, downloadUrl: r.downloadUrl })),
+      };
+      setMessages((prev) => [...prev, aiMessage]);
+      loadSessions();
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        { id: `msg-${Date.now()}-err`, role: 'ai', content: 'Error processing request. Check connection.', timestamp: 'Error' },
+      ]);
+    } finally {
+      setIsTyping(false);
+    }
+  };
+
+  const handleFeedback = async (messageId: string, rating: 0 | 1) => {
+    if (feedbackSubmitted.has(messageId)) return;
+    try {
+      await submitFeedback({ messageId, rating, comment: null });
+      setFeedbackSubmitted((prev) => new Set(prev).add(messageId));
+      setToast('Feedback submitted successfully');
+      setTimeout(() => setToast(null), 2500);
+    } catch {
+      setToast('Failed to submit feedback');
+      setTimeout(() => setToast(null), 2500);
+    }
+  };
+
+  return (
+    <div className="flex h-[calc(100vh-64px)] overflow-hidden bg-[#F6F6F8] dark:bg-background-dark">
+      <aside className={`fixed inset-y-0 left-0 z-40 w-72 border-r border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col p-4 transition-transform duration-300 transform md:relative md:translate-x-0 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <button
+          type="button"
+          className="w-full bg-[#240A6B] hover:bg-primary/90 text-white font-bold py-3 px-4 rounded-lg flex items-center justify-center gap-2 transition-all mb-8 shadow-sm disabled:opacity-70 disabled:cursor-not-allowed"
+          aria-label="New session"
+          onClick={handleNewSession}
+          disabled={newSessionLoading}
+        >
+          {newSessionLoading ? (
+            <>
+              <span className="material-symbols-outlined text-lg animate-spin">progress_activity</span>
+              Creating...
+            </>
+          ) : (
+            <>
+              <span className="material-symbols-outlined text-lg">add</span>
+              New Session
+            </>
+          )}
+        </button>
+        <div className="flex-1 overflow-y-auto custom-scrollbar pr-1">
+          <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4 ml-1">Recent Sessions</h3>
+          {sessionsLoading ? (
+            <p className="text-xs text-slate-500">Loading...</p>
+          ) : sessionsError ? (
+            <p className="text-xs text-amber-600 dark:text-amber-400">{sessionsError}</p>
+          ) : (
+            <div className="space-y-1">
+              {sessions.map((s) => (
+                <button key={s.id} type="button" onClick={() => handleSelectSession(s)} className={`w-full text-left p-3 rounded-lg transition-all ${sessionId === s.id ? 'bg-[#F2EFFB] border border-slate-100' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'}`}>
+                  <p className={`text-sm font-bold truncate ${sessionId === s.id ? 'text-[#240A6B]' : 'text-slate-700 dark:text-slate-300'}`}>{s.name}</p>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase mt-0.5">{s.lastActive} • {s.messageCount} messages</p>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 mt-4">
+          <div className="flex justify-between items-center mb-2">
+            <span className="text-[11px] font-bold text-slate-900 dark:text-white uppercase tracking-tight">Enterprise Storage</span>
+          </div>
+          <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
+            <div className="bg-[#240A6B] h-full rounded-full w-[65%]" />
+          </div>
+          <p className="text-[10px] font-bold text-slate-500 mt-2 uppercase tracking-wide">6.5 GB of 10 GB Used</p>
+        </div>
+      </aside>
+
+      {isSidebarOpen && <div className="fixed inset-0 bg-black/20 z-30 md:hidden backdrop-blur-sm" onClick={() => setIsSidebarOpen(false)} aria-hidden />}
+
+      <div className="flex-1 flex flex-col min-h-0 relative w-full min-w-0">
+        <div className="h-auto sm:h-20 flex flex-col sm:flex-row items-start sm:items-center justify-between px-4 sm:px-8 py-4 sm:py-0 border-b border-slate-100 dark:border-slate-800 bg-white/50 dark:bg-background-dark/50 backdrop-blur-sm sticky top-0 z-10 gap-3 sm:gap-0">
+          <div className="flex items-center gap-3">
+            <button type="button" className="md:hidden p-1.5 rounded-lg bg-slate-100 text-slate-600" onClick={() => setIsSidebarOpen(true)} aria-label="Open sidebar">
+              <span className="material-symbols-outlined text-[20px]">side_navigation</span>
+            </button>
+            <div>
+              <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white truncate max-w-[200px] sm:max-w-none">{sessionName}</h1>
+              <p className="text-[10px] sm:text-xs font-medium text-slate-400">{messages.length} messages</p>
+            </div>
+          </div>
+          <div className="flex gap-2 w-full sm:w-auto">
+            <button type="button" className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:shadow-sm" aria-label="Clear chat" onClick={() => setMessages([])}>
+              <span className="material-symbols-outlined text-lg">delete_sweep</span>
+              <span className="hidden xs:inline">Clear</span>
+            </button>
+            <button type="button" className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:shadow-sm" aria-label="Share session">
+              <span className="material-symbols-outlined text-lg">share</span>
+              <span className="hidden xs:inline">Share</span>
+            </button>
+          </div>
+        </div>
+
+        <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10 custom-scrollbar">
+          <div className="max-w-5xl mx-auto space-y-4 sm:space-y-6">
+            {messages.length === 0 && !isTyping && (
+              <div className="flex flex-col items-center justify-center py-16 text-center">
+                <p className="text-slate-500 dark:text-slate-400 font-medium">
+                  {sessions.length === 0 ? 'No sessions yet.' : 'Start a new chat.'}
+                </p>
+                <p className="text-sm text-slate-400 dark:text-slate-500 mt-1">Ask AthenIQ anything to get started.</p>
+              </div>
+            )}
+            {messages.map((msg, idx) => (
+              <div key={msg.id ?? idx} className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'} gap-1`}>
+                <div className={`flex items-center gap-2 text-[10px] sm:text-xs font-bold text-slate-400 ${msg.role === 'user' ? 'mr-1' : 'ml-1'}`}>
+                  {msg.role === 'ai' && (
+                    <div className="size-5 sm:size-6 rounded bg-[#F2EFFB] flex items-center justify-center border border-slate-100">
+                      <span className="material-symbols-outlined text-[#240A6B] text-[14px] sm:text-[16px]">smart_toy</span>
+                    </div>
+                  )}
+                  <span>{msg.role === 'ai' ? 'AthenIQ AI' : 'You'}</span>
+                  <span>•</span>
+                  <span className="uppercase tracking-tighter">{msg.timestamp}</span>
+                </div>
+                <div className={`max-w-[95%] sm:max-w-[85%] rounded-2xl p-3 sm:p-4 ${msg.role === 'user' ? 'bg-[#240A6B] text-white rounded-tr-none shadow-lg' : 'bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-tl-none shadow-sm'}`}>
+                  <div className="leading-[1.5] text-[13px] sm:text-[14px] whitespace-pre-wrap font-medium">
+                    {msg.content.split('\n').map((line, i) => (
+                      <React.Fragment key={i}>
+                        {line.startsWith('•') ? (
+                          <div className="pl-2 mb-0.5">{line}</div>
+                        ) : (
+                          <p className={line.trim() === '' ? 'h-2' : 'mb-0.5'}>
+                            {line.split('**').map((part, j) => (j % 2 === 1 ? <strong key={j} className="font-extrabold">{part}</strong> : part))}
+                          </p>
+                        )}
+                      </React.Fragment>
+                    ))}
+                  </div>
+                  {msg.references && msg.references.length > 0 && (
+                    <div className="mt-2 pt-2 border-t border-slate-200 dark:border-slate-600 space-y-1.5">
+                      <p className="text-[10px] font-bold text-slate-400 uppercase">Sources</p>
+                      {msg.references.map((ref, i) => (
+                        <div key={i} className="text-xs">
+                          <span className="font-semibold">{ref.fileName}</span>
+                          {ref.excerpt && <p className="text-slate-500 mt-0.5">{ref.excerpt}</p>}
+                          {ref.downloadUrl && (
+                            <a href={ref.downloadUrl} target="_blank" rel="noopener noreferrer" className="text-primary font-medium hover:underline mt-1 inline-block">Open</a>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {msg.role === 'ai' && msg.id && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {feedbackSubmitted.has(msg.id) ? (
+                        <span className="text-xs text-slate-500">Thanks for your feedback</span>
+                      ) : (
+                        <>
+                          <span className="text-[10px] font-bold text-slate-400 uppercase">Was this helpful?</span>
+                          <button type="button" onClick={() => handleFeedback(msg.id!, 1)} className="text-xs font-semibold px-2 py-1 rounded border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700" aria-label="Thumbs up">👍</button>
+                          <button type="button" onClick={() => handleFeedback(msg.id!, 0)} className="text-xs font-semibold px-2 py-1 rounded border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700" aria-label="Thumbs down">👎</button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+            {isTyping && (
+              <div className="flex flex-col items-start gap-3">
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-400 ml-1">
+                  <div className="size-6 rounded bg-[#F2EFFB] flex items-center justify-center border border-slate-100 animate-pulse">
+                    <span className="material-symbols-outlined text-[#240A6B] text-[16px]">smart_toy</span>
+                  </div>
+                  <span>AthenIQ AI</span>
+                </div>
+                <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 p-4 sm:p-6 rounded-2xl rounded-tl-none shadow-sm">
+                  <div className="flex gap-2">
+                    <span className="size-2 bg-slate-200 rounded-full animate-bounce" />
+                    <span className="size-2 bg-slate-200 rounded-full animate-bounce delay-75" />
+                    <span className="size-2 bg-slate-200 rounded-full animate-bounce delay-150" />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="shrink-0 px-4 sm:px-8 pb-6 sm:pb-8 pt-3">
+          <div className="max-w-4xl mx-auto bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden focus-within:ring-2 focus-within:ring-primary/10 transition-all">
+            <div className="flex items-center px-3 sm:px-4 py-3 sm:py-4 gap-2 sm:gap-4">
+              <button type="button" className="p-1 text-slate-400 hover:text-slate-600 transition-colors" aria-label="Attach file">
+                <span className="material-symbols-outlined text-[20px] sm:text-[24px]">attach_file</span>
+              </button>
+              <textarea
+                className="flex-1 bg-transparent border-none focus:ring-0 text-sm font-semibold placeholder:text-slate-400 resize-none py-1 custom-scrollbar min-h-[24px] max-h-32"
+                placeholder="Ask AthenIQ..."
+                rows={1}
+                value={inputValue}
+                onChange={(e) => setInputValue(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
+              />
+              <button type="button" onClick={handleSend} disabled={!inputValue.trim() || isTyping} className="bg-[#240A6B] text-white size-9 sm:size-10 rounded-xl flex items-center justify-center hover:bg-primary/90 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-primary/20 shrink-0" aria-label="Send message">
+                <span className="material-symbols-outlined text-[18px] sm:text-[20px]">send</span>
+              </button>
+            </div>
+            <div className="hidden xs:flex px-5 py-2 border-t border-slate-50 dark:border-slate-700/50 items-center justify-between">
+              <div className="flex items-center gap-2 overflow-hidden">
+                <span className="text-[9px] font-black text-slate-300 uppercase tracking-widest shrink-0">Model</span>
+                <span className="bg-[#F2EFFB] text-[#240A6B] text-[9px] font-black px-2 py-0.5 rounded uppercase tracking-wider border border-[#E9E4F5] truncate">GPT-4o Intelligence</span>
+              </div>
+              <span className="text-[9px] font-bold text-slate-300 hidden sm:inline">Press <strong className="text-slate-400">Enter</strong> to send</span>
+            </div>
+          </div>
+          <p className="text-[8px] sm:text-[10px] font-black text-slate-300 text-center mt-3 uppercase tracking-[0.15em] sm:tracking-[0.2em] px-4">Confidential Session • Protected by Corporate Policy</p>
+        </div>
+      </div>
+
+      {toast && (
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg bg-slate-800 text-white text-sm font-medium shadow-lg" role="status">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default ChatPage;

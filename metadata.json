@@ -1,0 +1,9 @@
+
+{
+  "name": "AthenIQ",
+  "description": "Enterprise-grade document intelligence platform powered by Gemini. Securely analyze, search, and extract insights from your corporate documents with advanced AI and comprehensive audit logging.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}

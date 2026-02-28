@@ -1,0 +1,121 @@
+
+import React, { useState } from 'react';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Icons } from '../constants';
+import { Page } from '../types';
+
+interface LayoutProps {
+  user?: { name: string; avatar: string; role: string };
+}
+
+const NAV_ITEMS: { id: Page; label: string; icon: string }[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+  { id: 'chat', label: 'Chat', icon: 'deployed_code' },
+  { id: 'documents', label: 'Documents', icon: 'description' },
+  { id: 'audit', label: 'Audit', icon: 'history' },
+];
+
+const VALID_PATHS: Set<string> = new Set(NAV_ITEMS.map((item) => item.id));
+
+function Layout({ user }: LayoutProps): React.ReactElement {
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const path = location.pathname.replace(/^\//, '') || 'dashboard';
+  const currentPage: Page = (VALID_PATHS.has(path) ? path : 'dashboard') as Page;
+
+  const goTo = (page: Page) => {
+    navigate(`/${page}`);
+    setIsMobileMenuOpen(false);
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-white dark:bg-background-dark">
+      {/* Header */}
+      <header className="fixed top-0 left-0 right-0 z-50 bg-white/95 dark:bg-background-dark/95 backdrop-blur-sm border-b border-slate-100 dark:border-slate-800">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-4 sm:gap-10">
+            <button
+              type="button"
+              className="flex items-center gap-2 cursor-pointer text-left"
+              onClick={() => goTo('dashboard')}
+            >
+              <div className="text-primary">
+                <Icons.AthenIQ />
+              </div>
+              <span className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">AthenIQ</span>
+            </button>
+
+            {/* Desktop Nav */}
+            <nav className="hidden md:flex items-center gap-2">
+              {NAV_ITEMS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigate(`/${item.id}`)}
+                  className={`px-4 py-2 text-sm font-semibold rounded-lg transition-all ${
+                    currentPage === item.id
+                      ? 'bg-[#E9E4F5] text-primary'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-6">
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1 bg-[#F0FDF4] dark:bg-green-900/20 border border-green-100 dark:border-green-800 rounded-full">
+              <span className="material-symbols-outlined text-[#16A34A] dark:text-green-400" style={{ fontSize: '16px', fontVariationSettings: "'FILL' 1" }}>verified_user</span>
+              <span className="text-[10px] sm:text-[11px] font-bold text-[#16A34A] dark:text-green-400 uppercase tracking-wider">Secure</span>
+            </div>
+
+            <button
+              type="button"
+              className="md:hidden p-2 text-slate-500"
+              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              aria-label={isMobileMenuOpen ? 'Close menu' : 'Open menu'}
+            >
+              <span className="material-symbols-outlined">{isMobileMenuOpen ? 'close' : 'menu'}</span>
+            </button>
+
+            <div className="hidden sm:flex h-9 w-9 rounded-lg bg-[#E9E4F5] dark:bg-slate-700 overflow-hidden border border-slate-200 dark:border-slate-700 cursor-pointer items-center justify-center">
+              {user?.avatar ? (
+                <img src={user.avatar} alt={user.name ?? 'User avatar'} className="h-full w-full object-cover" />
+              ) : (
+                <span className="text-primary dark:text-slate-200 text-sm font-bold">{user?.name?.slice(0, 1) ?? 'U'}</span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Mobile Nav Menu */}
+        {isMobileMenuOpen && (
+          <div className="md:hidden bg-white dark:bg-slate-900 border-b border-slate-100 p-4 space-y-2">
+            {NAV_ITEMS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => goTo(item.id)}
+                className={`w-full text-left px-4 py-3 text-sm font-semibold rounded-lg transition-all ${
+                  currentPage === item.id ? 'bg-[#E9E4F5] text-primary' : 'text-slate-500'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 pt-16 flex flex-col">
+        <Outlet />
+      </main>
+    </div>
+  );
+}
+
+export default Layout;
