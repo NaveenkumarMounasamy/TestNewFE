@@ -25,3 +25,7 @@ export async function getSentiment(days = 30): Promise<SentimentResponse> {
 export async function getChatSummary(fromDate: string, toDate: string): Promise<DashboardData> {
   return apiGet<DashboardData>('/api/Dashboard/chat-summary', { fromDate, toDate });
 }
+
+export async function getChatSummaryByTag(fromDate: string, toDate: string): Promise<DashboardData> {
+  return apiGet<DashboardData>('/api/Dashboard/chat-tag-intelligence', { fromDate, toDate });
+}

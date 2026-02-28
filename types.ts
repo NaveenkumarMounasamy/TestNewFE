@@ -35,3 +35,34 @@ export interface Message {
   /** RAG citations (Source: fileName, excerpt, link) */
   references?: MessageReference[];
 }
+export interface TagLog {
+  userId: string;
+  question: string;
+  response: string;
+  accuracy: string;
+  confidencePercentage: number;
+  source: string;
+  feedback: number;
+}
+
+export interface TagDistribution {
+  mostAccurate: number;
+  moderatelyAccurate: number;
+  lessAccurate: number;
+  noResponse: number;
+  ambiguity: number;
+  overallPercentage: number;
+}
+
+export interface TagSummary {
+  tagName: string;
+  totalQuestions: number;
+  accuracyPercentage: number;
+  distribution: TagDistribution;
+  topSourceDocument: string;
+  actionStatus: number;
+  actionStatusLabel: string;
+  actionStatusToolTip: string;
+  totalLogs: number;
+  logs: TagLog[];
+}

@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { ResponsiveContainer, Cell, PieChart, Pie, AreaChart, Area } from 'recharts';
-import { getChatSummary } from '../services/dashboardApi';
+import { getChatSummary, getChatSummaryByTag } from '../services/dashboardApi';
 import type { DashboardData, OverallMetrics, AccuracyDistribution } from '../types/api';
 import { kpiIcons, kpiSparkColors, upSparkline, downSparkline, tagData, kpiTooltips } from '../constants';
 
 function DashboardPage(): React.ReactElement {
+
   const [dashboardData, setDashboardData] = useState<DashboardData | null>(null);
+  const [tagIntelligence, setTagIntelligence] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [tagLoading, setTagLoading] = useState(true);
   const [expandedTag, setExpandedTag] = useState<string | null>(null);
 
   const getDefaultDates = () => {
@@ -23,13 +26,54 @@ function DashboardPage(): React.ReactElement {
 
   const fetchDashboard = useCallback(async (fromDate: string, toDate: string) => {
     setLoading(true);
+    setTagLoading(true);
+
     try {
-      const data = await getChatSummary(fromDate, toDate);
-      setDashboardData(data);
-    } catch {
+      const summary = await getChatSummary(fromDate, toDate);
+      setDashboardData(summary);
+
+      const tagResponse = await getChatSummaryByTag(fromDate, toDate);
+
+      const formattedTags = (tagResponse?.tags || []).map((item: any) => ({
+        name: item.tagName || "",
+        total: Number(item.totalQuestions || 0),
+        accuracy: Number(item.accuracyPercentage || 0),
+        source: item.topSourceDocument || "-",
+        status: item.actionStatusLabel || "",
+        distribution: {
+          mostAccurate: Number(item.distribution?.mostAccurate || 0),
+          moderatelyAccurate: Number(item.distribution?.moderatelyAccurate || 0),
+          lessAccurate: Number(item.distribution?.lessAccurate || 0),
+          noResponse: Number(item.distribution?.noResponse || 0),
+          ambiguity: Number(item.distribution?.ambiguity || 0),
+          conflict: Number(item.distribution?.conflict || 0),
+        },
+        logs: (item.logs || []).map((log: any) => ({
+          accuray: log.accuracy || "-",
+          userId: log.userName || "-",  // <-- API gives userName
+          question: log.question || "",
+          response: log.response || "",
+          category: log.category || "-",
+          confidence: Number(log.confidencePercentage || 0),
+          source: log.source || "-",
+          feedback:
+            log.feedback === 1
+              ? "positive"
+              : log.feedback === 0
+                ? "negative"
+                : "neutral"
+        })),
+      }));
+
+      setTagIntelligence(formattedTags);
+
+    } catch (error) {
+      console.error("Dashboard error:", error);
       setDashboardData(null);
+      setTagIntelligence([]);
     } finally {
       setLoading(false);
+      setTagLoading(false);
     }
   }, []);
 
@@ -37,7 +81,6 @@ function DashboardPage(): React.ReactElement {
     fetchDashboard(from, to);
   }, [from, to, fetchDashboard]);
 
-  // ── Build KPIs from overallMetrics ──
   function buildKpis(m: OverallMetrics) {
     const n = (v?: number) => (v ?? 0).toLocaleString();
     const p = (v?: number) => `${(v ?? 0).toFixed(2)}%`;
@@ -68,8 +111,9 @@ function DashboardPage(): React.ReactElement {
 
   const kpis = dashboardData ? buildKpis(dashboardData.overallMetrics) : [];
   const accuracyData = dashboardData ? buildAccuracyData(dashboardData.accuracyDistribution) : [];
-  const avgScore = dashboardData?.accuracyDistribution.overallPercentage.toFixed(2) ?? '0';
-  const knowledgeGaps = dashboardData?.knowledgeGaps ?? [];
+  const avgScore = dashboardData?.accuracyDistribution?.overallPercentage
+    ? dashboardData.accuracyDistribution.overallPercentage.toFixed(2)
+    : '0'; const knowledgeGaps = dashboardData?.knowledgeGaps ?? [];
 
   type KpiItem = ReturnType<typeof buildKpis>[number];
 
@@ -442,7 +486,6 @@ function DashboardPage(): React.ReactElement {
                 </div>
               </div>
             </div>
-
             {/* ── Tag Intelligence & Accuracy Distribution Grid ── */}
             <div className="mt-8 rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
               <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
@@ -450,6 +493,8 @@ function DashboardPage(): React.ReactElement {
                   Tag Intelligence & Accuracy Distribution
                 </h3>
               </div>
+
+              {/* Header */}
               <div className="grid grid-cols-[2fr_1fr_1fr_2fr_2fr_1fr] px-6 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider bg-slate-50">
                 <div>Tag Name</div>
                 <div>Total Queries</div>
@@ -459,7 +504,7 @@ function DashboardPage(): React.ReactElement {
                 <div>Status</div>
               </div>
 
-              {tagData.map((tag) => {
+              {tagIntelligence.map((tag) => {
                 const isOpen = expandedTag === tag.name;
 
                 return (
@@ -469,47 +514,70 @@ function DashboardPage(): React.ReactElement {
                       onClick={() => setExpandedTag(isOpen ? null : tag.name)}
                       className="grid grid-cols-[2fr_1fr_1fr_2fr_2fr_1fr] px-6 py-4 items-center border-t border-slate-100 hover:bg-slate-50 transition cursor-pointer"
                     >
+                      {/* Tag Name */}
                       <div className="font-semibold text-slate-800 flex items-center gap-2">
-                        <span className={`material-symbols-outlined text-sm transition-transform ${isOpen ? "rotate-90" : ""}`}>
+                        <span
+                          className={`material-symbols-outlined text-sm transition-transform ${isOpen ? "rotate-90" : ""
+                            }`}
+                        >
                           chevron_right
                         </span>
                         {tag.name}
                       </div>
 
-                      <div>{tag.total.toLocaleString()}</div>
+                      {/* Total */}
+                      <div className="text-slate-700">
+                        {(tag.total ?? 0).toLocaleString()}          </div>
 
+                      {/* Accuracy */}
                       <div
                         className={`font-semibold ${tag.accuracy > 85
-                          ? "text-emerald-600"
-                          : tag.accuracy > 70
-                            ? "text-amber-500"
-                            : "text-red-600"
+                            ? "text-emerald-600"
+                            : tag.accuracy > 70
+                              ? "text-amber-500"
+                              : "text-red-600"
                           }`}
                       >
                         {tag.accuracy}%
                       </div>
 
+                      {/* 🔥 Segmented Distribution (UNCHANGED) */}
                       <div>
-                        <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
-                          <div
-                            className={`h-full ${tag.accuracy > 85
-                              ? "bg-emerald-500"
-                              : tag.accuracy > 70
-                                ? "bg-amber-500"
-                                : "bg-red-500"
-                              }`}
-                            style={{ width: `${tag.distribution}%` }}
-                          />
+                        <div className="flex h-2 w-40 rounded-full overflow-hidden bg-slate-100">
+                          {[
+                            { value: tag.distribution?.mostAccurate, color: "#22c55e" },
+                            { value: tag.distribution?.moderatelyAccurate, color: "#14b8a6" },
+                            { value: tag.distribution?.lessAccurate, color: "#f59e0b" },
+                            { value: tag.distribution?.noResponse, color: "#fb923c" },
+                            { value: tag.distribution?.ambiguity, color: "#ef4444" },
+                            { value: tag.distribution?.conflict, color: "#be123c" },
+                          ]
+                            .filter((item) => item.value > 0)
+                            .map((item, idx) => (
+                              <div
+                                key={idx}
+                                style={{
+                                  width: `${item.value}%`,
+                                  backgroundColor: item.color,
+                                }}
+                              />
+                            ))}
                         </div>
                       </div>
 
-                      <div className="text-blue-600 text-sm">{tag.source}</div>
+                      {/* Top Source */}
+                      <div className="text-blue-600 text-sm">
+                        {tag.source}
+                      </div>
 
+                      {/* Status */}
                       <div>
                         <span
                           className={`text-xs font-semibold px-2 py-1 rounded ${tag.accuracy > 85
-                            ? "bg-emerald-100 text-emerald-700"
-                            : "bg-red-100 text-red-600"
+                              ? "bg-emerald-100 text-emerald-700"
+                              : tag.accuracy > 50
+                                ? "bg-amber-100 text-amber-700"
+                                : "bg-red-100 text-red-600"
                             }`}
                         >
                           {tag.status}
@@ -517,7 +585,7 @@ function DashboardPage(): React.ReactElement {
                       </div>
                     </div>
 
-                    {/* Expanded Content */}
+                    {/* Expanded Section (Flat continuation style) */}
                     {isOpen && (
                       <div className="bg-slate-50 border-t border-slate-200 px-6 py-6">
 
@@ -525,83 +593,80 @@ function DashboardPage(): React.ReactElement {
 
                           {/* Nested Header */}
                           <div className="grid grid-cols-[1fr_2fr_3fr_1.2fr_1fr_1.5fr_0.8fr] px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-100">
-                            <div>User ID</div>
+                            <div>User Name</div>
                             <div>Question</div>
                             <div>Response</div>
-                            <div>Category</div>
+                            <div>Accuracy</div>
                             <div>Confidence %</div>
                             <div>Source</div>
                             <div>Feedback</div>
                           </div>
 
-                          {/* Row 1 */}
-                          <div className="grid grid-cols-[1fr_2fr_3fr_1.2fr_1fr_1.5fr_0.8fr] px-4 py-4 items-center text-sm border-t border-slate-100">
-                            <div className="text-xs text-slate-500">USR_8421</div>
+                          {tag.logs?.map((log, index) => (
+                            <div
+                              key={index}
+                              className="grid grid-cols-[1fr_2fr_3fr_1.2fr_1fr_1.5fr_0.8fr] px-4 py-4 items-center text-sm border-t border-slate-100"
+                            >
+                              <div className="text-xs text-slate-500">
+                                {log.userId}
+                              </div>
 
-                            <div className="italic text-slate-800">
-                              "Is ortho covered for adults?"
+                              <div className="italic text-slate-800">
+                                {log.question}
+                              </div>
+
+                              <div className="text-slate-600 truncate">
+                                {log.response}
+                              </div>
+
+                              <div>
+                                <span className="text-xs  whitespace-nowrap bg-slate-100 px-2 py-1 rounded inline-block">
+                                  {log.accuray}
+                                </span>
+                              </div>
+
+                              <div
+                                className={`font-semibold ${log.confidence === 0
+                                    ? ""
+                                    : log.confidence > 85
+                                      ? "text-emerald-600"
+                                      : log.confidence > 70
+                                        ? "text-amber-500"
+                                        : "text-red-600"
+                                  }`}
+                              >
+                                {log.confidence === 0 ? "-" : `${log.confidence}%`}
+                              </div>
+
+                              <div className="text-blue-600 text-xs">
+                                {log.source}
+                              </div>
+
+                              <div>
+                                <span
+                                  className={`material-symbols-outlined text-lg ${log.feedback === "negative"
+                                      ? "text-red-500"
+                                      : log.feedback === "positive"
+                                        ? "text-emerald-500"
+                                        : "text-gray-400"
+                                    }`}
+                                >
+                                  {log.feedback === "negative"
+                                    ? "thumb_down"
+                                    : log.feedback === "positive"
+                                      ? "thumb_up"
+                                      : "remove"}
+                                </span>
+                              </div>
                             </div>
+                          ))}
 
-                            <div className="text-slate-600 truncate">
-                              "Ortho is covered for children under 19..."
-                            </div>
-
-                            <div>
-                              <span className="text-xs bg-slate-100 px-2 py-1 rounded">
-                                General Coverage
-                              </span>
-                            </div>
-
-                            <div className="font-semibold text-amber-600">42%</div>
-
-                            <div className="text-blue-600 text-xs">
-                              p. 24, Handbook
-                            </div>
-
-                            <div>
-                              <span className="material-symbols-outlined text-red-500 text-lg">
-                                thumb_down
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Row 2 */}
-                          <div className="grid grid-cols-[1fr_2fr_3fr_1.2fr_1fr_1.5fr_0.8fr] px-4 py-4 items-center text-sm border-t border-slate-100">
-                            <div className="text-xs text-slate-500">USR_9011</div>
-
-                            <div className="italic text-slate-800">
-                              "How to submit a dental claim?"
-                            </div>
-
-                            <div className="text-slate-600 truncate">
-                              "You can submit claims via the portal..."
-                            </div>
-
-                            <div>
-                              <span className="text-xs bg-slate-100 px-2 py-1 rounded">
-                                Processes
-                              </span>
-                            </div>
-
-                            <div className="font-semibold text-emerald-600">98%</div>
-
-                            <div className="text-blue-600 text-xs">
-                              p. 12, Claims_FAQ
-                            </div>
-
-                            <div>
-                              <span className="material-symbols-outlined text-emerald-500 text-lg">
-                                thumb_up
-                              </span>
-                            </div>
-                          </div>
                         </div>
                       </div>
                     )}
                   </React.Fragment>
                 );
               })}
-
             </div>
           </>)}
     </div>
