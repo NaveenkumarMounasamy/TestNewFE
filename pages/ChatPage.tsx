@@ -3,6 +3,8 @@ import { sendMessage as apiSendMessage, getChatHistory, getSessions, createSessi
 import { historyItemToMessage, sessionItemToDisplay, formatMessageTime, type SessionDisplay } from '../services/chatHelpers';
 import { Message } from '../types';
 import type { SendMessageResponse } from '../types/api';
+import { GENERAL_PROMPTS,GENERAL_PROMPT_RESPONSES } from '../constants';
+
 
 function ChatPage(): React.ReactElement {
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -18,6 +20,48 @@ function ChatPage(): React.ReactElement {
   const [toast, setToast] = useState<string | null>(null);
   const [newSessionLoading, setNewSessionLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  const [isPopupOpen, setIsPopupOpen] = useState(false); // State for popup visibility
+  const [feedbackReason, setFeedbackReason] = useState(''); // State for feedback reason
+  const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null); // State for the selected message ID
+  const [selectedPrompt, setSelectedPrompt] = useState<string | null>(null); // State for the selected prompt
+
+  const handlePromptClick = (prompt: string) => {
+    setSelectedPrompt(prompt); // Set the selected prompt
+    setInputValue(prompt); // Populate the input field with the prompt
+  };
+
+  const handlePromptRemove = () => {
+    setSelectedPrompt(null); // Remove the selected prompt
+    setInputValue(''); // Clear the input field
+  };
+
+  const handleThumbsDownClick = (messageId: string) => {
+    setSelectedMessageId(messageId);
+    setIsPopupOpen(true); // Open the popup
+  };
+
+  const handlePopupCancel = () => {
+    setIsPopupOpen(false); // Close the popup
+    setFeedbackReason(''); // Reset the reason
+  };
+  
+
+  const handlePopupSubmit = async () => {
+    if (!selectedMessageId) return;
+
+    try {
+      await submitFeedback({ messageId: selectedMessageId, rating: 0, comment: feedbackReason });
+      setFeedbackSubmitted((prev) => new Set(prev).add(selectedMessageId));
+      setToast('Feedback submitted successfully');
+    } catch {
+      setToast('Failed to submit feedback');
+    } finally {
+      setTimeout(() => setToast(null), 2500);
+      setIsPopupOpen(false); // Close the popup
+      setFeedbackReason(''); // Reset the reason
+    }
+  };
 
   const loadSessions = useCallback(async () => {
     setSessionsLoading(true);
@@ -84,40 +128,79 @@ function ChatPage(): React.ReactElement {
   const handleSend = async () => {
     const text = inputValue.trim();
     if (!text) return;
-
+  
     const userMessage: Message = {
       id: `msg-${Date.now()}-user`,
       role: 'user',
       content: text,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
+  
     setMessages((prev) => [...prev, userMessage]);
     setInputValue('');
     setIsTyping(true);
+  
+    // ✅ STEP 1: Check if message exists in local constants
+    const normalizedText = text
+    .toLowerCase()
+    .replace(/[^\w\s]/gi, '')
+    .trim();
+  
+  const localResponse = GENERAL_PROMPT_RESPONSES[normalizedText];
 
+    if (localResponse) {
+      // ✅ Return local response instead of hitting API
+      const aiMessage: Message = {
+        id: `local-${Date.now()}`,
+        role: 'ai',
+        content: localResponse,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+  
+      setMessages((prev) => [...prev, aiMessage]);
+      setIsTyping(false);
+      setSelectedPrompt(null);
+
+      return; // 🔥 STOP here — no API call
+    }
+  
     try {
       const res: SendMessageResponse = await apiSendMessage({
         sessionId,
         message: text.slice(0, 4000),
         streamResponse: false,
       });
+  
       if (res.sessionId) setSessionId(res.sessionId);
+  
       const aiMessage: Message = {
         id: res.messageId,
         role: 'ai',
         content: res.response,
         timestamp: formatMessageTime(res.timestamp),
-        references: res.references?.map((r) => ({ fileName: r.fileName, excerpt: r.excerpt, downloadUrl: r.downloadUrl })),
+        references: res.references?.map((r) => ({
+          fileName: r.fileName,
+          excerpt: r.excerpt,
+          downloadUrl: r.downloadUrl,
+        })),
       };
+  
       setMessages((prev) => [...prev, aiMessage]);
       loadSessions();
     } catch {
       setMessages((prev) => [
         ...prev,
-        { id: `msg-${Date.now()}-err`, role: 'ai', content: 'Error processing request. Check connection.', timestamp: 'Error' },
+        {
+          id: `msg-${Date.now()}-err`,
+          role: 'ai',
+          content: 'Error processing request. Check connection.',
+          timestamp: 'Error',
+        },
       ]);
     } finally {
       setIsTyping(false);
+      setSelectedPrompt(null);
+
     }
   };
 
@@ -202,10 +285,6 @@ function ChatPage(): React.ReactElement {
               <span className="material-symbols-outlined text-lg">delete_sweep</span>
               <span className="hidden xs:inline">Clear</span>
             </button>
-            <button type="button" className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:shadow-sm" aria-label="Share session">
-              <span className="material-symbols-outlined text-lg">share</span>
-              <span className="hidden xs:inline">Share</span>
-            </button>
           </div>
         </div>
 
@@ -267,7 +346,7 @@ function ChatPage(): React.ReactElement {
                         <>
                           <span className="text-[10px] font-bold text-slate-400 uppercase">Was this helpful?</span>
                           <button type="button" onClick={() => handleFeedback(msg.id!, 1)} className="text-xs font-semibold px-2 py-1 rounded border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700" aria-label="Thumbs up">👍</button>
-                          <button type="button" onClick={() => handleFeedback(msg.id!, 0)} className="text-xs font-semibold px-2 py-1 rounded border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700" aria-label="Thumbs down">👎</button>
+                          <button type="button" onClick={() => handleThumbsDownClick(msg.id!)} className="text-xs font-semibold px-2 py-1 rounded border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700" aria-label="Thumbs down">👎</button>
                         </>
                       )}
                     </div>
@@ -294,13 +373,41 @@ function ChatPage(): React.ReactElement {
             )}
           </div>
         </div>
-
+        <div className="px-4 sm:px-8 py-2 relative">
+          <div className="flex flex-wrap gap-2 justify-center">
+            {GENERAL_PROMPTS.map((prompt, index) => (
+              <div key={index} className="relative">
+                {selectedPrompt === prompt ? (
+                  <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-3 py-2 rounded-lg shadow-md">
+                    <span className="text-sm font-medium">{prompt}</span>
+                    <button
+                      type="button"
+                      className="text-slate-500 hover:text-slate-700 dark:hover:text-slate-400"
+                      onClick={handlePromptRemove}
+                      aria-label="Remove prompt"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className={`px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition ${
+                      selectedPrompt ? 'opacity-50 cursor-not-allowed' : ''
+                    }`}
+                    onClick={() => handlePromptClick(prompt)}
+                    disabled={!!selectedPrompt} // Disable other prompts when one is selected
+                  >
+                    {prompt}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
         <div className="shrink-0 px-4 sm:px-8 pb-6 sm:pb-8 pt-3">
           <div className="max-w-4xl mx-auto bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden focus-within:ring-2 focus-within:ring-primary/10 transition-all">
             <div className="flex items-center px-3 sm:px-4 py-3 sm:py-4 gap-2 sm:gap-4">
-              <button type="button" className="p-1 text-slate-400 hover:text-slate-600 transition-colors" aria-label="Attach file">
-                <span className="material-symbols-outlined text-[20px] sm:text-[24px]">attach_file</span>
-              </button>
               <textarea
                 className="flex-1 bg-transparent border-none focus:ring-0 text-sm font-semibold placeholder:text-slate-400 resize-none py-1 custom-scrollbar min-h-[24px] max-h-32"
                 placeholder="Ask AthenIQ..."
@@ -330,7 +437,39 @@ function ChatPage(): React.ReactElement {
           {toast}
         </div>
       )}
-    </div>
+
+{isPopupOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <div className="bg-white dark:bg-slate-800 p-6 rounded-lg shadow-lg w-[90%] max-w-md">
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-4">Why did you dislike this response?</h2>
+            <textarea
+              className="w-full p-2 border border-slate-300 dark:border-slate-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50"
+              rows={4}
+              placeholder="Enter your reason here..."
+              value={feedbackReason}
+              onChange={(e) => setFeedbackReason(e.target.value)}
+            />
+            <div className="flex justify-end gap-2 mt-4">
+              <button
+                type="button"
+                className="px-4 py-2 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg hover:bg-slate-300 dark:hover:bg-slate-600"
+                onClick={handlePopupCancel}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="px-4 py-2 bg-[#240A6B] text-white rounded-lg hover:bg-primary/90"
+                onClick={handlePopupSubmit}
+                disabled={!feedbackReason.trim()}
+              >
+                Submit
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>  
   );
 }
 
