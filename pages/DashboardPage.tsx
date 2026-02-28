@@ -87,6 +87,23 @@ function DashboardPage(): React.ReactElement {
     { label: 'Ambiguity Cases', value: '156', trend: '+2%', trendType: 'up' },
   ];
 
+    const accuracyData: SentimentItem[] = [
+    { name: "Most Accurate", value: 40, color: "#22c55e" }, // green
+    { name: "Moderately", value: 25, color: "#14b8a6" }, // teal
+    { name: "Less Accurate", value: 15, color: "#f59e0b" }, // amber
+    { name: "No Response", value: 10, color: "#f97316" }, // orange
+    { name: "Ambiguity", value: 10, color: "#ef4444" }, // red
+  ];
+
+  const avgScore = 84;
+
+  const knowledgeGaps = [
+    { rank: "01", label: "Remote Work Stipend", queries: 84, action: "Train AI", actionVariant: "primary" },
+    { rank: "02", label: "Q4 Travel Policy", queries: 62, action: "Add Source", actionVariant: "outline" },
+    { rank: "03", label: "Dental Insurance Plans", queries: 55, action: "Train AI", actionVariant: "primary" },
+  ];
+
+
   return (
     <div className="max-w-[1280px] mx-auto p-4 sm:p-6 lg:p-10 w-full overflow-x-hidden">
       <div className="mb-8 flex items-center justify-between gap-4">
