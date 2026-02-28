@@ -80,14 +80,16 @@ function Layout({ user }: LayoutProps): React.ReactElement {
             >
               <span className="material-symbols-outlined">{isMobileMenuOpen ? 'close' : 'menu'}</span>
             </button>
-
-            <div className="hidden sm:flex h-9 w-9 rounded-lg bg-[#E9E4F5] dark:bg-slate-700 overflow-hidden border border-slate-200 dark:border-slate-700 cursor-pointer items-center justify-center">
-              {user?.avatar ? (
-                <img src={user.avatar} alt={user.name ?? 'User avatar'} className="h-full w-full object-cover" />
-              ) : (
-                <span className="text-primary dark:text-slate-200 text-sm font-bold">{user?.name?.slice(0, 1) ?? 'U'}</span>
-              )}
-            </div>
+            <div className="hidden sm:flex h-9 w-9 rounded-full bg-[#240A6B] dark:bg-slate-700 overflow-hidden border border-slate-200 dark:border-slate-700 cursor-pointer items-center justify-center text-white font-bold">
+  {user?.name
+    ? user.name
+        .split(' ') // Split the name into parts
+        .map((part) => part[0]) // Take the first letter of each part
+        .slice(0, 2) // Limit to 2 initials
+        .join('') // Join the initials
+        .toUpperCase() // Convert to uppercase
+    : 'U'} {/* Default to 'U' if no name is provided */}
+</div>
           </div>
         </div>
 
