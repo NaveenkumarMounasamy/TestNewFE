@@ -380,7 +380,7 @@ function DashboardPage(): React.ReactElement {
               <div className="lg:col-span-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden flex flex-col">
                 {/* Header */}
                 <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-slate-100 dark:border-slate-800">
-                  <h3 className="font-bold text-base sm:text-lg">
+                  <h3 title="Knowledge Gaps (Top 10 No KB Response Tags)" className="font-bold text-base sm:text-lg">
                     Knowledge Gaps (Top 10 No KB Response Tags)
                     {/* <span className="text-slate-400 font-normal text-xs sm:text-sm">(Top 10 No KB Response Tags)</span> */}
                   </h3>

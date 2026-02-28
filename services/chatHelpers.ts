@@ -30,16 +30,49 @@ export function formatSessionTime(iso: string): string {
 }
 
 /** MessageRole: 0 User, 1 Assistant, 2 System -> map to 'user' | 'ai' for UI */
-export function historyItemToMessage(item: ChatHistoryItem): Message {
-  return {
-    id: item.id,
-    role: item.role === 1 ? 'ai' : 'user',
-    content: item.content,
-    timestamp: formatMessageTime(item.timestamp),
-    references: item.references?.length
-      ? item.references.map((r) => ({ fileName: r.fileName, excerpt: r.excerpt, downloadUrl: r.downloadUrl ?? null }))
-      : undefined,
-  };
+// export function historyItemToMessage(item: ChatHistoryItem): Message {
+//   return {
+//     id: item.id,
+//     role: item.role === 1 ? 'ai' : 'user',
+//     content: item.content,
+//     timestamp: formatMessageTime(item.timestamp),
+//     references: item.references?.length
+//       ? item.references.map((r) => ({ fileName: r.fileName, excerpt: r.excerpt, downloadUrl: r.downloadUrl ?? null }))
+//       : undefined,
+//   };
+// }
+// chatHelpers.ts
+
+export function historyItemToMessage(item: any): Message[] {
+  const messages: Message[] = [];
+
+  // User message
+  if (item.userQuestion) {
+    messages.push({
+      id: `${item.id}-user`,
+      role: 'user',
+      content: item.userQuestion,
+      timestamp: formatMessageTime(item.timestamp),
+    });
+  }
+
+  // AI message
+  if (item.chatAnswer) {
+    messages.push({
+      id: item.id,
+      role: 'ai',
+      content: item.chatAnswer,
+      timestamp: formatMessageTime(item.timestamp),
+      references: item.references?.map((r: any) => ({
+        fileName: r.fileName,
+        excerpt: r.excerpt,
+        downloadUrl: r.downloadUrl,
+        documentId: r.documentId,
+      })),
+    });
+  }
+
+  return messages;
 }
 
 /** UI-friendly session for sidebar (from API or mock) */

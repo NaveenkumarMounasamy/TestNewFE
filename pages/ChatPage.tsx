@@ -94,7 +94,7 @@ function ChatPage(): React.ReactElement {
   const loadHistory = useCallback(async (sid: string) => {
     try {
       const list = await getChatHistory(sid);
-      setMessages(list.map(historyItemToMessage));
+      setMessages(list.flatMap(historyItemToMessage));
     } catch {
       setMessages([]);
     }
@@ -362,17 +362,24 @@ try {
                     ))}
                   </div>
                   {msg.references && msg.references.length > 0 && (
-                    <div className="mt-2 pt-2 border-t border-slate-200 dark:border-slate-600 space-y-1.5">
-                      <p className="text-[10px] font-bold text-slate-400 uppercase">Sources</p>
-                      {msg.references.map((ref, i) => (
-                        <div key={i} className="text-xs">
-                          <span className="font-semibold">{ref.fileName}</span>
-                          {ref.excerpt && <p className="text-slate-500 mt-0.5">{ref.excerpt}</p>}
-                          {ref.downloadUrl && (
-                            <a href={ref.downloadUrl} target="_blank" rel="noopener noreferrer" className="text-primary font-medium hover:underline mt-1 inline-block">Open</a>
-                          )}
-                        </div>
-                      ))}
+                    <div className="mt-2 pt-2 border-t border-slate-200 dark:border-slate-600">
+                      <p className="text-[10px] font-bold text-slate-400 uppercase mb-1.5">Sources</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {msg.references.map((ref, i) => (
+                          <a
+                            key={i}
+                            href={ref.downloadUrl ?? '#'}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={!ref.downloadUrl ? (e: React.MouseEvent<HTMLAnchorElement>) => e.preventDefault() : undefined}
+                            title={ref.excerpt ?? ref.fileName}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-[#F2EFFB] hover:border-[#240A6B] hover:text-[#240A6B] transition-colors cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[12px]">download</span>
+                            {ref.fileName}
+                          </a>
+                        ))}
+                      </div>
                     </div>
                   )}
                  {msg.role === 'ai' && msg.id && (
