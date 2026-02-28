@@ -43,8 +43,9 @@ function ChatPage(): React.ReactElement {
   };
 
   const handlePopupCancel = async () => {
-    if (!selectedMessageId) return;
-  
+    setIsPopupOpen(false);
+    setFeedbackReason('');
+    setSelectedMessageId(null);  
     try {
       setFeedbackSubmitted((prev) => new Set(prev).add(selectedMessageId)); // Mark feedback as submitted
       await submitFeedback({ messageId: selectedMessageId, rating: 0, comment: null });
@@ -184,32 +185,45 @@ function ChatPage(): React.ReactElement {
       setIsTyping(false);
       setSelectedPrompt(null);
 
-      return; // 🔥 STOP here — no API call
+      return; 
     }
   
-    try {
-      const res: SendMessageResponse = await apiSendMessage({
-        sessionId,
-        message: text.slice(0, 4000),
-        streamResponse: false,
-      });
-  
-      if (res.sessionId) setSessionId(res.sessionId);
-  
-      const aiMessage: Message = {
-        id: res.messageId,
-        role: 'ai',
-        content: res.response,
-        timestamp: formatMessageTime(res.timestamp),
-        references: res.references?.map((r) => ({
-          fileName: r.fileName,
-          excerpt: r.excerpt,
-          downloadUrl: r.downloadUrl,
-        })),
-      };
-  
-      setMessages((prev) => [...prev, aiMessage]);
-      loadSessions();
+    let activeSessionId = sessionId;
+
+try {
+  // 🔥 If no session yet, create one first
+  if (!activeSessionId) {
+    const newSession = await createSession('New Chat');
+    activeSessionId = newSession.sessionId;
+    setSessionId(activeSessionId);
+    setSessionName(newSession.sessionName || 'New Session');
+    loadSessions();
+  }
+
+  const res: SendMessageResponse = await apiSendMessage({
+    sessionId: activeSessionId,
+    message: text.slice(0, 4000),
+    streamResponse: true,
+  });
+
+  if (res.sessionId) {
+    setSessionId(res.sessionId);
+  }
+
+  const aiMessage: Message = {
+    id: res.messageId,
+    role: 'ai',
+    content: res.response,
+    timestamp: formatMessageTime(res.timestamp),
+    references: res.references?.map((r) => ({
+      fileName: r.fileName,
+      excerpt: r.excerpt,
+      downloadUrl: r.downloadUrl,
+    })),
+  };
+
+  setMessages((prev) => [...prev, aiMessage]);
+  loadSessions();
     } catch {
       setMessages((prev) => [
         ...prev,
