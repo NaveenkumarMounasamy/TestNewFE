@@ -25,6 +25,7 @@ function ChatPage(): React.ReactElement {
   const [feedbackReason, setFeedbackReason] = useState(''); // State for feedback reason
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null); // State for the selected message ID
   const [selectedPrompt, setSelectedPrompt] = useState<string | null>(null); // State for the selected prompt
+  const [chatStarted, setChatStarted] = useState(false);
 
   const handlePromptClick = (prompt: string) => {
     setSelectedPrompt(prompt); // Set the selected prompt
@@ -41,18 +42,30 @@ function ChatPage(): React.ReactElement {
     setIsPopupOpen(true); // Open the popup
   };
 
-  const handlePopupCancel = () => {
-    setIsPopupOpen(false); // Close the popup
-    setFeedbackReason(''); // Reset the reason
+  const handlePopupCancel = async () => {
+    if (!selectedMessageId) return;
+  
+    try {
+      setFeedbackSubmitted((prev) => new Set(prev).add(selectedMessageId)); // Mark feedback as submitted
+      await submitFeedback({ messageId: selectedMessageId, rating: 0, comment: null });
+      setToast('Feedback submitted successfully');
+    } catch {
+      setToast('Failed to submit feedback');
+    } finally {
+      setTimeout(() => setToast(null), 2500);
+      setIsPopupOpen(false); // Close the popup
+      setFeedbackReason(''); // Reset the reason
+    }
   };
+  
   
 
   const handlePopupSubmit = async () => {
     if (!selectedMessageId) return;
 
     try {
-      await submitFeedback({ messageId: selectedMessageId, rating: 0, comment: feedbackReason });
       setFeedbackSubmitted((prev) => new Set(prev).add(selectedMessageId));
+      await submitFeedback({ messageId: selectedMessageId, rating: 0, comment: feedbackReason });
       setToast('Feedback submitted successfully');
     } catch {
       setToast('Failed to submit feedback');
@@ -118,6 +131,12 @@ function ChatPage(): React.ReactElement {
     }
   };
 
+  useEffect(() => {
+    if (messages.length > 0) {
+      setChatStarted(true);
+    }
+  }, [messages]);
+
   const handleSelectSession = (s: SessionDisplay) => {
     setSessionId(s.id);
     setSessionName(s.name);
@@ -145,6 +164,10 @@ function ChatPage(): React.ReactElement {
     .toLowerCase()
     .replace(/[^\w\s]/gi, '')
     .trim();
+
+    if (!chatStarted) {
+      setChatStarted(true);
+    }
   
   const localResponse = GENERAL_PROMPT_RESPONSES[normalizedText];
 
@@ -207,8 +230,8 @@ function ChatPage(): React.ReactElement {
   const handleFeedback = async (messageId: string, rating: 0 | 1) => {
     if (feedbackSubmitted.has(messageId)) return;
     try {
-      await submitFeedback({ messageId, rating, comment: null });
       setFeedbackSubmitted((prev) => new Set(prev).add(messageId));
+      await submitFeedback({ messageId, rating, comment: null });
       setToast('Feedback submitted successfully');
       setTimeout(() => setToast(null), 2500);
     } catch {
@@ -338,19 +361,33 @@ function ChatPage(): React.ReactElement {
                       ))}
                     </div>
                   )}
-                  {msg.role === 'ai' && msg.id && (
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      {feedbackSubmitted.has(msg.id) ? (
-                        <span className="text-xs text-slate-500">Thanks for your feedback</span>
-                      ) : (
-                        <>
-                          <span className="text-[10px] font-bold text-slate-400 uppercase">Was this helpful?</span>
-                          <button type="button" onClick={() => handleFeedback(msg.id!, 1)} className="text-xs font-semibold px-2 py-1 rounded border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700" aria-label="Thumbs up">👍</button>
-                          <button type="button" onClick={() => handleThumbsDownClick(msg.id!)} className="text-xs font-semibold px-2 py-1 rounded border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700" aria-label="Thumbs down">👎</button>
-                        </>
-                      )}
-                    </div>
-                  )}
+                 {msg.role === 'ai' && msg.id && (
+  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+    {feedbackSubmitted.has(msg.id) ? (
+      <span className="text-xs text-slate-500">Thank you for your feedback</span>
+    ) : (
+      <>
+        <span className="text-[10px] font-bold text-slate-400 uppercase">Was this helpful?</span>
+        <button
+          type="button"
+          onClick={() => handleFeedback(msg.id!, 1)} // Thumbs Up
+          className="text-xs font-semibold px-2 py-1 rounded border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
+          aria-label="Thumbs up"
+        >
+          👍
+        </button>
+        <button
+          type="button"
+          onClick={() => handleThumbsDownClick(msg.id!)} // Thumbs Down
+          className="text-xs font-semibold px-2 py-1 rounded border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
+          aria-label="Thumbs down"
+        >
+          👎
+        </button>
+      </>
+    )}
+  </div>
+)}
                 </div>
               </div>
             ))}
@@ -373,6 +410,7 @@ function ChatPage(): React.ReactElement {
             )}
           </div>
         </div>
+        {(!chatStarted || messages.length === 0 ) && (
         <div className="px-4 sm:px-8 py-2 relative">
           <div className="flex flex-wrap gap-2 justify-center">
             {GENERAL_PROMPTS.map((prompt, index) => (
@@ -405,6 +443,7 @@ function ChatPage(): React.ReactElement {
             ))}
           </div>
         </div>
+        )}
         <div className="shrink-0 px-4 sm:px-8 pb-6 sm:pb-8 pt-3">
           <div className="max-w-4xl mx-auto bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden focus-within:ring-2 focus-within:ring-primary/10 transition-all">
             <div className="flex items-center px-3 sm:px-4 py-3 sm:py-4 gap-2 sm:gap-4">
