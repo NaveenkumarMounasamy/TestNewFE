@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ResponsiveContainer, Cell, PieChart, Pie } from 'recharts';
 import { getDashboardSummary, getRecentChats, getSentiment } from '../services/dashboardApi';
 import type { DashboardSummary as Summary, RecentChatItem, SentimentResponse } from '../types/api';
+import { COLORS, Icons } from '../constants';
 
 interface SentimentItem {
   name: string;
@@ -77,82 +78,105 @@ function DashboardPage(): React.ReactElement {
   //   ? Math.round((sentiment.positiveFeedback / totalFeedback) * 100)
   //   : 88;
 
-  const kpis = summary
-    ? [
-      { label: 'Total Chats', value: summary.totalChats.toLocaleString(), trend: '', sub: 'Sessions', icon: 'forum' as const },
-      { label: 'Today Queries', value: summary.todayQueries.toLocaleString(), trend: '', sub: 'AI queries today', icon: 'chat' as const },
-      { label: 'Files Processed', value: summary.filesProcessed.toLocaleString(), trend: '', sub: 'Indexed', icon: 'article' as const },
-      { label: 'Feedback Score', value: summary.feedbackScore.toFixed(1), trend: '', sub: `${summary.activeSessions} active sessions`, icon: 'sentiment_very_satisfied' as const },
-    ]
-    : [
-      { label: 'Total Chats', value: '—', trend: '', sub: 'Connect API', icon: 'forum' as const },
-      { label: 'Today Queries', value: '—', trend: '', sub: 'Connect API', icon: 'chat' as const },
-      { label: 'Files Processed', value: '—', trend: '', sub: 'Connect API', icon: 'article' as const },
-      { label: 'Feedback Score', value: '—', trend: '', sub: 'Connect API', icon: 'sentiment_very_satisfied' as const },
-    ];
-
-  const usageData = [
-    { name: "Mon", users: 40, docs: 24 },
-    { name: "Tue", users: 30, docs: 13 },
-    { name: "Wed", users: 20, docs: 18 },
-    { name: "Thu", users: 27, docs: 39 },
-    { name: "Fri", users: 18, docs: 48 },
-    { name: "Sat", users: 23, docs: 38 },
-    { name: "Sun", users: 34, docs: 43 },
-  ];
-
-  const accuracyData: SentimentItem[] = [
-    { name: "Most Accurate", value: 40, color: "#22c55e" }, // green
-    { name: "Moderately", value: 25, color: "#14b8a6" }, // teal
-    { name: "Less Accurate", value: 15, color: "#f59e0b" }, // amber
-    { name: "No Response", value: 10, color: "#f97316" }, // orange
-    { name: "Ambiguity", value: 10, color: "#ef4444" }, // red
-  ];
-
-  const avgScore = 84;
-
-  const knowledgeGaps = [
-    { rank: "01", label: "Remote Work Stipend", queries: 84, action: "Train AI", actionVariant: "primary" },
-    { rank: "02", label: "Q4 Travel Policy", queries: 62, action: "Add Source", actionVariant: "outline" },
-    { rank: "03", label: "Dental Insurance Plans", queries: 55, action: "Train AI", actionVariant: "primary" },
+  const kpis = [
+    { label: 'Overall Accuracy', value: '84%', trend: '+2.4%', trendType: 'up' },
+    { label: 'Total Questions', value: '12,450', sub: 'vs 11.2k last mo.' },
+    { label: 'Positive Feedback', value: '72%', trend: '+5.0%', trendType: 'up' },
+    { label: 'Negative Feedback', value: '18%', trend: '-0.5%', trendType: 'down' },
+    { label: 'No KB Response', value: '420', trend: '-12%', trendType: 'down' },
+    { label: 'Ambiguity Cases', value: '156', trend: '+2%', trendType: 'up' },
   ];
 
   return (
     <div className="max-w-[1280px] mx-auto p-4 sm:p-6 lg:p-10 w-full overflow-x-hidden">
-      <div className="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Executive Overview</h1>
-          <p className="text-sm sm:text-base text-slate-500 dark:text-slate-400">System performance and AI metrics.</p>
-        </div>
-        <div className="flex flex-wrap gap-2 sm:gap-3">
-          <div className="flex items-center rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 py-2 shadow-sm">
-            <span className="material-symbols-outlined text-slate-400 mr-2 text-xl">calendar_today</span>
-            <span className="text-xs sm:text-sm font-medium">Last 30 Days</span>
+      <div className="mb-8 flex items-center justify-between gap-4">
+        <h1 className="text-xl font-bold">
+          Athen IQ – Accuracy Insights
+        </h1>
+
+        <div className="flex items-center gap-3">
+          <div
+            className="
+    flex items-center gap-2
+    rounded-2xl
+    bg-slate-100
+    px-4 py-1.5
+    w-[400px]
+    border border-slate-300
+    transition-all duration-200
+    focus-within:border-[#5B3FD6]
+    focus-within:ring-2
+    focus-within:ring-[#5B3FD6]/20
+  "
+          >
+            <span className="material-symbols-outlined text-slate-400 text-[20px]">
+              search
+            </span>
+
+            <input
+              placeholder="Search insights, tags, or docs..."
+              className="
+    bg-transparent
+    w-full
+    text-sm
+    placeholder:text-slate-400
+    outline-none
+    border-0
+    focus:outline-none
+    focus:ring-0
+    focus:border-0
+  "
+            />
           </div>
-          <button type="button" className="flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs sm:text-sm font-bold text-white hover:bg-blue-700 transition-colors shadow-sm">
-            <span className="material-symbols-outlined text-lg">download</span> Export
+
+          <button className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-100 text-sm">
+            <span className="material-symbols-outlined text-slate-500">calendar_today</span>
+            Last 30 Days
+          </button>
+
+          <button className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-100 text-sm">
+            <span className="material-symbols-outlined">filter_list</span>
+            Filter
+          </button>
+
+          <button
+            className="flex items-center gap-2 px-4 py-2 rounded-lg text-white font-semibold"
+            style={{ backgroundColor: COLORS.primary }}
+          >
+            <span className="material-symbols-outlined">download</span>
+            Export
           </button>
         </div>
       </div>
 
       {loading && <p className="text-sm text-slate-500 mb-4">Loading dashboard...</p>}
 
-      <div className="grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
         {kpis.map((kpi) => (
-          <div key={kpi.label} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-sm">
-            <div className="flex items-center justify-between mb-2">
-              <p className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{kpi.label}</p>
-              <span className="material-symbols-outlined text-primary bg-primary/10 rounded-lg p-1.5 text-lg sm:text-xl">{kpi.icon}</span>
-            </div>
-            <div className="flex items-baseline gap-2">
-              <p className="text-xl sm:text-2xl font-bold tracking-tight">{kpi.value}</p>
+          <div key={kpi.label} className="rounded-xl border border-slate-200 bg-white p-6">
+            <p className="text-xs uppercase font-semibold text-slate-500">
+              {kpi.label}
+            </p>
+
+            <div className="mt-2 flex items-end justify-between">
+              <span className="text-3xl font-bold">{kpi.value}</span>
+
               {kpi.trend && (
-                <span className="text-[10px] sm:text-xs font-bold text-emerald-600 flex items-center">
-                  <span className="material-symbols-outlined text-sm">arrow_upward</span> {kpi.trend}
+                <span
+                  className={`text-sm font-semibold ${kpi.trendType === 'up' ? 'text-emerald-600' : 'text-orange-600'
+                    }`}
+                >
+                  {kpi.trend}
                 </span>
               )}
             </div>
-            <p className="mt-1 text-[10px] text-slate-400">{kpi.sub}</p>
+
+            {kpi.sub && (
+              <p className="text-xs text-slate-400 mt-1">{kpi.sub}</p>
+            )}
+
+            {/* Visual placeholder (matches image) */}
+            <div className="mt-4 h-10 rounded-md bg-slate-100" />
           </div>
         ))}
       </div>
