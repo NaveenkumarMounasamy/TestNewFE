@@ -1,5 +1,6 @@
 
 import React from 'react';
+import { SentimentItem } from './types/api';
 
 export const COLORS = {
   primary: '#2C097F',
@@ -83,17 +84,17 @@ export const GENERAL_PROMPT_RESPONSES: Record<string, string> = {
   "can i share this session": "Use the Share button at the top of the chat window.",
   "what model are you using": "This platform uses enterprise GPT-based AI models.",
 
-"how can i create a new session":
-  "To create a new session, click the 'New Session' button in the sidebar. This will start a fresh conversation.",
+  "how can i create a new session":
+    "To create a new session, click the 'New Session' button in the sidebar. This will start a fresh conversation.",
 
-"how do i submit feedback":
-  "You can submit feedback by clicking the 👍 or 👎 buttons below an AI response. For negative feedback, you may also add a comment explaining the reason.",
+  "how do i submit feedback":
+    "You can submit feedback by clicking the 👍 or 👎 buttons below an AI response. For negative feedback, you may also add a comment explaining the reason.",
 
-"what is the storage limit":
-  "The enterprise storage limit depends on your organization's configuration. You can see your current usage in the sidebar storage section.",
+  "what is the storage limit":
+    "The enterprise storage limit depends on your organization's configuration. You can see your current usage in the sidebar storage section.",
 
-"how do i clear my chat history":
-  "Click the 'Clear' button at the top of the chat window to remove all messages from the current session.",
+  "how do i clear my chat history":
+    "Click the 'Clear' button at the top of the chat window to remove all messages from the current session.",
 
   // -------------------------
   // ⚙️ System & Limits
@@ -118,4 +119,103 @@ export const GENERAL_PROMPT_RESPONSES: Record<string, string> = {
   // -------------------------
 
   "how do i contact support": "Please contact your internal IT or system administrator for assistance.",
+};
+
+export const usageData = [
+  { name: 'Mon', users: 400, docs: 2400 },
+  { name: 'Tue', users: 300, docs: 1398 },
+  { name: 'Wed', users: 200, docs: 9800 },
+  { name: 'Thu', users: 278, docs: 3908 },
+  { name: 'Fri', users: 189, docs: 4800 },
+  { name: 'Sat', users: 239, docs: 3800 },
+  { name: 'Sun', users: 349, docs: 4300 },
+];
+
+export const kpiIcons: Record<string, string> = {
+  'Total Questions': 'forum',
+  'No KB Response': 'speaker_notes_off',
+};
+
+export const kpis = [
+  { label: 'Overall Accuracy', value: '84%', trend: '+2.4%', trendType: 'up' },
+  { label: 'Total Questions', value: '12,450', sub: 'vs 11.2k last mo.' },
+  { label: 'Positive Feedback', value: '72%', trend: '+5.0%', trendType: 'up' },
+  { label: 'Negative Feedback', value: '18%', trend: '-0.5%', trendType: 'down' },
+  { label: 'No Feedback', value: '10%', trend: '-1.2%', trendType: 'down' },
+  { label: 'No KB Response', value: '420', trend: '-12%', trendType: 'down' },
+  { label: 'Ambiguity Cases', value: '156', trend: '+2%', trendType: 'up' },
+];
+
+export const accuracyData: SentimentItem[] = [
+  { name: "Most Accurate", value: 40, color: "#21c45d" },
+  { name: "Moderately", value: 25, color: "#14b8a5" },
+  { name: "Less Accurate", value: 15, color: "#f59f0a" },
+  { name: "No Response", value: 10, color: "#fa7516" },
+  { name: "Ambiguity", value: 10, color: "#f04343" },
+  { name: "Conflict", value: 5, color: "#e11d48" },
+];
+
+export const avgScore = 84;
+
+export const knowledgeGaps = [
+  { rank: "01", label: "Remote Work Stipend", queries: 84 },
+  { rank: "02", label: "Q4 Travel Policy", queries: 62 },
+  { rank: "03", label: "Dental Insurance Plans", queries: 55 },
+  { rank: "04", label: "Parental Leave Policy", queries: 49 },
+  { rank: "05", label: "401k Contribution Limits", queries: 43 },
+  { rank: "06", label: "Expense Reimbursement Process", queries: 38 },
+];
+
+export const upSparkline = [{ v: 40 }, { v: 45 }, { v: 42 }, { v: 50 }, { v: 55 }, { v: 52 }, { v: 60 }];
+export const downSparkline = [{ v: 60 }, { v: 55 }, { v: 58 }, { v: 50 }, { v: 45 }, { v: 42 }, { v: 38 }];
+
+export const kpiSparkColors: Record<string, string> = {
+  'Overall Accuracy': '#93c5fd',
+  'Total Questions': '#a5b4fc',
+  'Positive Feedback': '#86efac',
+  'Negative Feedback': '#fde68a',
+  'No Feedback': '#99f6e4',
+  'No KB Response': '#fca5a5',
+  'Ambiguity Cases': '#c4b5fd',
+  'Conflict Cases': '#f87171',
+};
+
+export const tagData = [
+  {
+    name: "Payroll Policy",
+    total: 2450,
+    accuracy: 92,
+    distribution: 85,
+    source: "Finance_Manual_v2.pdf",
+    status: "Healthy",
+    breakdown: {
+      positive: 2100,
+      negative: 200,
+      noResponse: 150,
+    },
+  },
+  {
+    name: "Benefits FAQ",
+    total: 1820,
+    accuracy: 68,
+    distribution: 60,
+    source: "Employee_Handbook.pdf",
+    status: "Needs Attention",
+    breakdown: {
+      positive: 1100,
+      negative: 400,
+      noResponse: 320,
+    },
+  },
+];
+
+export const kpiTooltips: Record<string, string> = {
+  'Overall Accuracy': 'Overall Accuracy',
+  'Total Questions': 'Total Questions',
+  'Positive Feedback': 'Positive Feedback',
+  'Negative Feedback': 'Negative Feedback',
+  'No Feedback': 'No Feedback',
+  'No KB Response': 'No Knowledge Base Response',
+  'Ambiguity Cases': 'Ambiguity Cases',
+  'Conflict Cases': 'Conflict Cases',
 };

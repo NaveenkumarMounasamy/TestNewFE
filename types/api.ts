@@ -155,3 +155,44 @@ export interface ApiErrorBody {
   message: string;
   errors: Record<string, string[]> | null;
 }
+
+export interface OverallMetrics {
+  overallAccuracyPercentage: number;
+  totalQuestionsCount: number;
+  lastMonthQuestionsCount: number;
+  lastMonthQuestionsFormatted: string;
+  positiveFeedbackPercentage: number;
+  negativeFeedbackPercentage: number;
+  noFeedbackPercentage: number;
+  noKbResponseCount: number;
+  ambiguityCaseCount: number;
+  conflictCaseCount: number;
+}
+
+export interface AccuracyDistribution {
+  mostAccurate: number;
+  moderatelyAccurate: number;
+  lessAccurate: number;
+  noResponse: number;
+  ambiguity: number;
+  overallPercentage: number;
+  conflict: number;
+}
+
+export interface KnowledgeGap {
+  rank: number;
+  tagName: string;
+  count: number;
+}
+
+export interface DashboardData {
+  overallMetrics: OverallMetrics;
+  accuracyDistribution: AccuracyDistribution;
+  knowledgeGaps: KnowledgeGap[];
+}
+
+export interface SentimentItem {
+  name: string;
+  value: number;
+  color: string;
+}
