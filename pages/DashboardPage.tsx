@@ -21,6 +21,35 @@ const usageData = [
   { name: 'Sun', users: 349, docs: 4300 },
 ];
 
+const tagData = [
+  {
+    name: "Payroll Policy",
+    total: 2450,
+    accuracy: 92,
+    distribution: 85,
+    source: "Finance_Manual_v2.pdf",
+    status: "Healthy",
+    breakdown: {
+      positive: 2100,
+      negative: 200,
+      noResponse: 150,
+    },
+  },
+  {
+    name: "Benefits FAQ",
+    total: 1820,
+    accuracy: 68,
+    distribution: 60,
+    source: "Employee_Handbook.pdf",
+    status: "Needs Attention",
+    breakdown: {
+      positive: 1100,
+      negative: 400,
+      noResponse: 320,
+    },
+  },
+];
+
 function formatRelative(iso: string): string {
   try {
     const d = new Date(iso);
@@ -52,6 +81,8 @@ function DashboardPage(): React.ReactElement {
   const [recentChats, setRecentChats] = useState<RecentChatItem[]>([]);
   const [sentiment, setSentiment] = useState<SentimentResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [expandedTag, setExpandedTag] = useState<string | null>(null);
+
 
   useEffect(() => {
     let cancelled = false;
@@ -72,11 +103,11 @@ function DashboardPage(): React.ReactElement {
     return () => { cancelled = true; };
   }, []);
 
-  // const sentimentChart = sentiment ? sentimentToChartData(sentiment) : [];
+
   const totalFeedback = sentiment ? sentiment.positiveFeedback + sentiment.negativeFeedback : 0;
-  // const positivePct = totalFeedback > 0 && sentiment
-  //   ? Math.round((sentiment.positiveFeedback / totalFeedback) * 100)
-  //   : 88;
+
+
+
 
   const kpis = [
     { label: 'Overall Accuracy', value: '84%', trend: '+2.4%', trendType: 'up' },
@@ -87,12 +118,12 @@ function DashboardPage(): React.ReactElement {
     { label: 'Ambiguity Cases', value: '156', trend: '+2%', trendType: 'up' },
   ];
 
-    const accuracyData: SentimentItem[] = [
-    { name: "Most Accurate", value: 40, color: "#22c55e" }, // green
-    { name: "Moderately", value: 25, color: "#14b8a6" }, // teal
-    { name: "Less Accurate", value: 15, color: "#f59e0b" }, // amber
-    { name: "No Response", value: 10, color: "#f97316" }, // orange
-    { name: "Ambiguity", value: 10, color: "#ef4444" }, // red
+  const accuracyData: SentimentItem[] = [
+    { name: "Most Accurate", value: 40, color: "#22c55e" },
+    { name: "Moderately", value: 25, color: "#14b8a6" },
+    { name: "Less Accurate", value: 15, color: "#f59e0b" },
+    { name: "No Response", value: 10, color: "#f97316" },
+    { name: "Ambiguity", value: 10, color: "#ef4444" },
   ];
 
   const avgScore = 84;
@@ -310,6 +341,176 @@ function DashboardPage(): React.ReactElement {
           </div>
         </div>
       </div>
+
+      <div className="mt-8 rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+          <h3 className="font-bold text-lg">
+            Tag Intelligence & Accuracy Distribution
+          </h3>
+        </div>
+        <div className="grid grid-cols-[2fr_1fr_1fr_2fr_2fr_1fr] px-6 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider bg-slate-50">
+          <div>Tag Name</div>
+          <div>Total Queries</div>
+          <div>Accuracy</div>
+          <div>Distribution</div>
+          <div>Top Source</div>
+          <div>Status</div>
+        </div>
+
+        {tagData.map((tag) => {
+          const isOpen = expandedTag === tag.name;
+
+          return (
+            <React.Fragment key={tag.name}>
+              {/* Main Row */}
+              <div
+                onClick={() => setExpandedTag(isOpen ? null : tag.name)}
+                className="grid grid-cols-[2fr_1fr_1fr_2fr_2fr_1fr] px-6 py-4 items-center border-t border-slate-100 hover:bg-slate-50 transition cursor-pointer"
+              >
+                <div className="font-semibold text-slate-800 flex items-center gap-2">
+                  <span className={`material-symbols-outlined text-sm transition-transform ${isOpen ? "rotate-90" : ""}`}>
+                    chevron_right
+                  </span>
+                  {tag.name}
+                </div>
+
+                <div>{tag.total.toLocaleString()}</div>
+
+                <div
+                  className={`font-semibold ${tag.accuracy > 85
+                    ? "text-emerald-600"
+                    : tag.accuracy > 70
+                      ? "text-amber-500"
+                      : "text-red-600"
+                    }`}
+                >
+                  {tag.accuracy}%
+                </div>
+
+                <div>
+                  <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className={`h-full ${tag.accuracy > 85
+                        ? "bg-emerald-500"
+                        : tag.accuracy > 70
+                          ? "bg-amber-500"
+                          : "bg-red-500"
+                        }`}
+                      style={{ width: `${tag.distribution}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="text-blue-600 text-sm">{tag.source}</div>
+
+                <div>
+                  <span
+                    className={`text-xs font-semibold px-2 py-1 rounded ${tag.accuracy > 85
+                      ? "bg-emerald-100 text-emerald-700"
+                      : "bg-red-100 text-red-600"
+                      }`}
+                  >
+                    {tag.status}
+                  </span>
+                </div>
+              </div>
+
+              {/* Expanded Content */}
+              {isOpen && (
+                <div className="bg-slate-50 border-t border-slate-200 px-6 py-6">
+
+                  <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+
+                    {/* Nested Header */}
+                    <div className="grid grid-cols-[1fr_2fr_3fr_1.2fr_1fr_1.5fr_0.8fr] px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-100">
+                      <div>User ID</div>
+                      <div>Question</div>
+                      <div>Response</div>
+                      <div>Category</div>
+                      <div>Confidence %</div>
+                      <div>Source</div>
+                      <div>Feedback</div>
+                    </div>
+
+                    {/* Row 1 */}
+                    <div className="grid grid-cols-[1fr_2fr_3fr_1.2fr_1fr_1.5fr_0.8fr] px-4 py-4 items-center text-sm border-t border-slate-100">
+                      <div className="text-xs text-slate-500">USR_8421</div>
+
+                      <div className="italic text-slate-800">
+                        "Is ortho covered for adults?"
+                      </div>
+
+                      <div className="text-slate-600 truncate">
+                        "Ortho is covered for children under 19..."
+                      </div>
+
+                      <div>
+                        <span className="text-xs bg-slate-100 px-2 py-1 rounded">
+                          General Coverage
+                        </span>
+                      </div>
+
+                      <div className="font-semibold text-amber-600">42%</div>
+
+                      <div className="text-blue-600 text-xs">
+                        p. 24, Handbook
+                      </div>
+
+                      <div>
+                        <span className="material-symbols-outlined text-red-500 text-lg">
+                          thumb_down
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Row 2 */}
+                    <div className="grid grid-cols-[1fr_2fr_3fr_1.2fr_1fr_1.5fr_0.8fr] px-4 py-4 items-center text-sm border-t border-slate-100">
+                      <div className="text-xs text-slate-500">USR_9011</div>
+
+                      <div className="italic text-slate-800">
+                        "How to submit a dental claim?"
+                      </div>
+
+                      <div className="text-slate-600 truncate">
+                        "You can submit claims via the portal..."
+                      </div>
+
+                      <div>
+                        <span className="text-xs bg-slate-100 px-2 py-1 rounded">
+                          Processes
+                        </span>
+                      </div>
+
+                      <div className="font-semibold text-emerald-600">98%</div>
+
+                      <div className="text-blue-600 text-xs">
+                        p. 12, Claims_FAQ
+                      </div>
+
+                      <div>
+                        <span className="material-symbols-outlined text-emerald-500 text-lg">
+                          thumb_up
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* View All */}
+                    <div className="text-center py-4 border-t border-slate-100">
+                      <button className="text-sm font-semibold text-blue-600 hover:underline">
+                        View All 1,820 Logs
+                      </button>
+                    </div>
+
+                  </div>
+                </div>
+              )}
+            </React.Fragment>
+          );
+        })}
+
+      </div>
+
+
 
       {recentChats.length > 0 && (
         <div className="mt-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 shadow-sm">
