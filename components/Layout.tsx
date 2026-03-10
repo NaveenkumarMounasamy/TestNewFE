@@ -1,7 +1,6 @@
 
 import React, { useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Icons } from '../constants';
 import { Page } from '../types';
 
 interface LayoutProps {
@@ -41,10 +40,11 @@ function Layout({ user }: LayoutProps): React.ReactElement {
               className="flex items-center gap-2 cursor-pointer text-left"
               onClick={() => goTo('dashboard')}
             >
-              <div className="text-primary">
-                <Icons.AthenIQ />
-              </div>
-              <span className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">AthenIQ</span>
+              <img
+                src="/atheniq-logo.png"
+                alt="AthenIQ logo"
+                className="h-8 w-auto"
+              />
             </button>
 
             {/* Desktop Nav */}

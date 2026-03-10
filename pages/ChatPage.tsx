@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { sendMessage as apiSendMessage, getChatHistory, getSessions, createSession, submitFeedback } from '../services/chatApi';
+import { sendMessage as apiSendMessage, getChatHistory, getSessions, submitFeedback } from '../services/chatApi';
 import { historyItemToMessage, sessionItemToDisplay, formatMessageTime, type SessionDisplay } from '../services/chatHelpers';
 import { Message } from '../types';
 import type { SendMessageResponse } from '../types/api';
@@ -114,12 +114,12 @@ function ChatPage(): React.ReactElement {
     if (newSessionLoading) return;
     setNewSessionLoading(true);
     try {
-      const session = await createSession('New Chat');
-      setSessionId(session.sessionId);
-      setSessionName(session.sessionName || 'New Session');
+      // Don't create a server session yet. Let the first message create it so the backend
+      // can auto-generate a meaningful SessionName from the user's first message.
+      setSessionId(null);
+      setSessionName('New Session');
       setMessages([]);
       setIsSidebarOpen(false);
-      loadSessions();
     } catch {
       setSessionId(null);
       setSessionName('New Session');
@@ -191,23 +191,15 @@ function ChatPage(): React.ReactElement {
     let activeSessionId = sessionId;
 
 try {
-  // 🔥 If no session yet, create one first
-  if (!activeSessionId) {
-    const newSession = await createSession('New Chat');
-    activeSessionId = newSession.sessionId;
-    setSessionId(activeSessionId);
-    setSessionName(newSession.sessionName || 'New Session');
-    loadSessions();
-  }
-
   const res: SendMessageResponse = await apiSendMessage({
     sessionId: activeSessionId,
     message: text.slice(0, 4000),
     streamResponse: true,
   });
 
-  if (res.sessionId) {
-    setSessionId(res.sessionId);
+  setSessionId(res.sessionId);
+  if (!activeSessionId && res.sessionName) {
+    setSessionName(res.sessionName);
   }
 
   const aiMessage: Message = {

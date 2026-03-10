@@ -2,7 +2,6 @@
 import React, { useState } from 'react';
 import type { IPublicClientApplication } from '@azure/msal-browser';
 import { InteractionStatus } from '@azure/msal-browser';
-import { Icons } from '../constants';
 import { LOGIN_SCOPES } from '../services/authConfig';
 
 interface LoginPageProps {
@@ -53,11 +52,12 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLogin, useMsal = false, instanc
 
       <div className="relative z-10 w-full max-w-[440px] bg-white dark:bg-slate-900 shadow-2xl shadow-primary/5 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
         <div className="px-8 pt-10 pb-12 flex flex-col items-center">
-          <div className="flex items-center gap-2.5 mb-8">
-            <div className="size-10 bg-primary rounded-lg flex items-center justify-center text-white">
-              <Icons.AthenIQ />
-            </div>
-            <span className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">AthenIQ</span>
+          <div className="flex items-center justify-center mb-8">
+            <img
+              src="/atheniq-logo.png"
+              alt="AthenIQ logo"
+              className="h-10 w-auto"
+            />
           </div>
 
           <div className="text-center mb-10">

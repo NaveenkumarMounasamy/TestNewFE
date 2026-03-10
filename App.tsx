@@ -9,20 +9,55 @@ import AuditLogs from './pages/AuditLogs';
 import Layout from './components/Layout';
 
 const USER_PLACEHOLDER = { name: 'User', avatar: '', role: '' };
+const STORAGE_KEYS = {
+  user: 'atheniq_dummy_user',
+  isLoggedIn: 'atheniq_dummy_is_logged_in',
+} as const;
 
 /**
  * App when Azure SSO is not configured: dummy login and local state.
  */
 export function AppDummy(): React.ReactElement {
   const navigate = useNavigate();
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [user, setUser] = useState(USER_PLACEHOLDER);
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.sessionStorage) return false;
+    try {
+      return window.sessionStorage.getItem(STORAGE_KEYS.isLoggedIn) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [user, setUser] = useState<{ name: string; avatar: string; role: string }>(() => {
+    if (typeof window === 'undefined' || !window.sessionStorage) return USER_PLACEHOLDER;
+    try {
+      const stored = window.sessionStorage.getItem(STORAGE_KEYS.user);
+      if (!stored) return USER_PLACEHOLDER;
+      const parsed = JSON.parse(stored) as { name?: string; avatar?: string; role?: string };
+      if (!parsed || typeof parsed.name !== 'string') return USER_PLACEHOLDER;
+      return {
+        name: parsed.name,
+        avatar: parsed.avatar ?? '',
+        role: parsed.role ?? '',
+      };
+    } catch {
+      return USER_PLACEHOLDER;
+    }
+  });
 
   const handleLogin = useCallback((ssoUser?: { name: string; avatar: string; role: string }) => {
     setAuthToken('mock-jwt-token');
     setUserEmail(ssoUser?.name ?? null);
-    setUser(ssoUser ?? USER_PLACEHOLDER);
+    const nextUser = ssoUser ?? USER_PLACEHOLDER;
+    setUser(nextUser);
     setIsLoggedIn(true);
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      try {
+        window.sessionStorage.setItem(STORAGE_KEYS.isLoggedIn, 'true');
+        window.sessionStorage.setItem(STORAGE_KEYS.user, JSON.stringify(nextUser));
+      } catch {
+        // ignore storage errors
+      }
+    }
     navigate('/chat', { replace: true });
   }, [navigate]);
 

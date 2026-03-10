@@ -32,8 +32,8 @@ export interface SendMessageResponse {
   response: string;
   references: DocumentReferenceDto[];
   timestamp: string;
-  /** Some backends return sessionId when creating a new session */
-  sessionId?: string;
+  sessionId: string;
+  sessionName: string;
 }
 
 /** MessageRole: 0 User, 1 Assistant, 2 System */
