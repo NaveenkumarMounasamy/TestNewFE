@@ -26,14 +26,28 @@ export interface DocumentReferenceDto {
   downloadUrl: string | null;
 }
 
+/**
+ * RulesDecisionType mirrors backend Domain.Enums.RulesDecisionType
+ * 0=Answer, 1=AnswerWithCaution, 2=Clarify, 3=EscalateToHitl, 4=Block
+ */
+export type RulesDecisionType = 0 | 1 | 2 | 3 | 4;
+
 /** ChatResponseDto: response from POST /api/Chat/message */
 export interface SendMessageResponse {
   messageId: string;
   response: string;
   references: DocumentReferenceDto[];
   timestamp: string;
-  sessionId: string;
   sessionName: string;
+  /** Populated when the pipeline creates a new session */
+  sessionId?: string;
+  /** Accuracy pipeline decision fields */
+  decisionType?: RulesDecisionType;
+  confidenceLevel?: string;
+  isHitlPending?: boolean;
+  hitlReviewId?: string;
+  clarificationOptions?: string[];
+  decisionExplanation?: string;
 }
 
 /** MessageRole: 0 User, 1 Assistant, 2 System */
