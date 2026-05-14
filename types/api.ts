@@ -159,6 +159,8 @@ export interface AnalyticsDto {
   totalChats: number;
   totalFiles: number;
   averageFeedbackScore: number;
+  /** Audit log rows in the last 24 hours (UTC). */
+  eventsLast24h: number;
   dailyUsage: Array<{ date: string; users: number; chats: number; files: number }>;
 }
 

@@ -1,7 +1,7 @@
 import { getAuthToken, getUserEmail } from './auth';
 import type { ApiErrorBody } from '../types/api';
 
-const DEFAULT_BASE_URL = 'https://app-ai-rag-chat-dev-eus2-01.azurewebsites.net';
+const DEFAULT_BASE_URL = 'https://app-atheniq-dev-webapi.azurewebsites.net';
 const BASE_URL = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL
   ? (import.meta.env.VITE_API_BASE_URL as string)
   : DEFAULT_BASE_URL).replace(/\/$/, '');
