@@ -1,11 +1,13 @@
 import React, { useState, useCallback } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
-import { setAuthToken, setUserEmail } from './services/auth';
+import { isAdminEmail } from './constants/auth';
+import { setAuthToken, setUserEmail, getAuthToken, getUserEmail } from './services/auth';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import ChatPage from './pages/ChatPage';
 import DocumentManagement from './pages/DocumentManagement';
 import AuditLogs from './pages/AuditLogs';
+import OperationsPage from './pages/OperationsPage';
 import Layout from './components/Layout';
 
 const USER_PLACEHOLDER = { name: 'User', avatar: '', role: '' };
@@ -15,15 +17,40 @@ const USER_PLACEHOLDER = { name: 'User', avatar: '', role: '' };
  */
 export function AppDummy(): React.ReactElement {
   const navigate = useNavigate();
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [user, setUser] = useState(USER_PLACEHOLDER);
+  const [isLoggedIn, setIsLoggedIn] = useState(() => !!getAuthToken());
+  const [user, setUser] = useState(() => {
+    const email = getUserEmail();
+    if (!email) return USER_PLACEHOLDER;
+    return {
+      name: email,
+      avatar: '',
+      role: isAdminEmail(email) ? 'Admin (test)' : 'User (demo)',
+    };
+  });
 
   const handleLogin = useCallback((ssoUser?: { name: string; avatar: string; role: string }) => {
     setAuthToken('mock-jwt-token');
-    setUserEmail(ssoUser?.name ?? null);
-    setUser(ssoUser ?? USER_PLACEHOLDER);
+    const email = ssoUser?.name?.trim() ?? null;
+    setUserEmail(email);
+    setUser(
+      email
+        ? {
+            name: email,
+            avatar: ssoUser?.avatar ?? '',
+            role: isAdminEmail(email) ? 'Admin (test)' : 'User (demo)',
+          }
+        : USER_PLACEHOLDER
+    );
     setIsLoggedIn(true);
     navigate('/chat', { replace: true });
+  }, [navigate]);
+
+  const handleSignOut = useCallback(() => {
+    setAuthToken(null);
+    setUserEmail(null);
+    setUser(USER_PLACEHOLDER);
+    setIsLoggedIn(false);
+    navigate('/login', { replace: true });
   }, [navigate]);
 
   return (
@@ -33,7 +60,7 @@ export function AppDummy(): React.ReactElement {
         path="/"
         element={
           isLoggedIn ? (
-            <Layout user={user} />
+            <Layout user={user} isAdmin={isAdminEmail(user.name)} onSignOut={handleSignOut} />
           ) : (
             <Navigate to="/login" replace />
           )
@@ -43,7 +70,14 @@ export function AppDummy(): React.ReactElement {
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="chat" element={<ChatPage />} />
         <Route path="documents" element={<DocumentManagement />} />
-        <Route path="audit" element={<AuditLogs />} />
+        <Route
+          path="audit"
+          element={isAdminEmail(user.name) ? <AuditLogs /> : <Navigate to="/dashboard" replace />}
+        />
+        <Route
+          path="operations"
+          element={isAdminEmail(user.name) ? <OperationsPage /> : <Navigate to="/dashboard" replace />}
+        />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -1,5 +1,8 @@
 
-export type Page = 'login' | 'dashboard' | 'chat' | 'documents' | 'audit' | 'intelligence';
+
+import type { RulesDecisionType } from './types/api';
+
+export type Page = 'login' | 'dashboard' | 'chat' | 'documents' | 'audit' | 'operations' | 'intelligence';
 
 export interface Document {
   id: string;
@@ -26,6 +29,21 @@ export interface MessageReference {
   downloadUrl?: string | null;
 }
 
+export interface ChatPipelineMeta {
+  decisionType?: RulesDecisionType | number;
+  confidenceLevel?: string;
+  clarificationOptions?: string[];
+  decisionExplanation?: string;
+  isHitlPending?: boolean;
+  hitlTriggered?: boolean;
+  hitlReviewId?: string;
+  escalationReason?: string;
+  intentConfidence?: number;
+  ambiguityScore?: number;
+  overallConfidence?: number;
+  originalQuery?: string;
+}
+
 export interface Message {
   id?: string;
   role: 'user' | 'ai';
@@ -34,4 +52,6 @@ export interface Message {
   sources?: string[];
   /** RAG citations (Source: fileName, excerpt, link) */
   references?: MessageReference[];
+  /** Accuracy pipeline (Answer / Clarify / HITL / Block) — assistant messages */
+  pipeline?: ChatPipelineMeta;
 }

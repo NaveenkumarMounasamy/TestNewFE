@@ -24,6 +24,7 @@ function formatLogTime(iso: string): { date: string; time: string } {
 function AuditLogs(): React.ReactElement {
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
@@ -36,9 +37,11 @@ function AuditLogs(): React.ReactElement {
       const result = await getAuditLogs(pageNumber, pageSize);
       setLogs(result.items);
       setTotalCount(result.totalCount);
+      setTotalPages(Math.max(1, result.totalPages));
     } catch {
       setLogs([]);
       setTotalCount(0);
+      setTotalPages(1);
       setError('Failed to load audit logs.');
     } finally {
       setLoading(false);
@@ -160,14 +163,38 @@ function AuditLogs(): React.ReactElement {
             Showing <span className="font-bold text-slate-900 dark:text-white">{logs.length}</span> of <span className="font-bold text-slate-900 dark:text-white">{totalCount}</span>
           </p>
           <div className="flex items-center gap-1">
-            <button type="button" onClick={() => setPageNumber(1)} className="size-8 rounded-lg bg-primary text-white text-[10px] font-bold">
-              1
+            <button
+              type="button"
+              disabled={pageNumber <= 1}
+              onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
+              className="size-8 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-40 text-[10px] font-bold"
+              aria-label="Previous page"
+            >
+              ‹
             </button>
-            <button type="button" onClick={() => setPageNumber(2)} className="size-8 rounded-lg text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700 text-[10px] font-bold">
-              2
-            </button>
-            <button type="button" onClick={() => setPageNumber(3)} className="size-8 rounded-lg text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700 text-[10px] font-bold">
-              3
+            {Array.from({ length: Math.min(totalPages, 7) }, (_, i) => {
+              const page = i + 1;
+              return (
+                <button
+                  key={page}
+                  type="button"
+                  onClick={() => setPageNumber(page)}
+                  className={`size-8 rounded-lg text-[10px] font-bold ${
+                    pageNumber === page ? 'bg-primary text-white' : 'text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {page}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              disabled={pageNumber >= totalPages}
+              onClick={() => setPageNumber((p) => Math.min(totalPages, p + 1))}
+              className="size-8 rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-40 text-[10px] font-bold"
+              aria-label="Next page"
+            >
+              ›
             </button>
           </div>
         </div>

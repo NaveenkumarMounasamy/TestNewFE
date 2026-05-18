@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useCallback } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useIsAuthenticated, useAccount, useMsal } from '@azure/msal-react';
 import { InteractionStatus, InteractionRequiredAuthError } from '@azure/msal-browser';
@@ -9,6 +9,7 @@ import DashboardPage from './pages/DashboardPage';
 import ChatPage from './pages/ChatPage';
 import DocumentManagement from './pages/DocumentManagement';
 import AuditLogs from './pages/AuditLogs';
+import OperationsPage from './pages/OperationsPage';
 import Layout from './components/Layout';
 
 const USER_PLACEHOLDER = { name: 'User', avatar: '', role: '' };
@@ -61,6 +62,17 @@ export default function AppMsal(): React.ReactElement {
       });
   }, [instance, account, inProgress]);
 
+  const handleSignOut = useCallback(() => {
+    if (!instance) return;
+    setAuthToken(null);
+    setUserEmail(null);
+    const origin = typeof window !== 'undefined' ? window.location.origin.replace(/\/$/, '') : '';
+    instance.logoutRedirect({
+      account: account ?? undefined,
+      postLogoutRedirectUri: origin || undefined,
+    });
+  }, [instance, account]);
+
   return (
     <Routes>
       <Route
@@ -81,7 +93,7 @@ export default function AppMsal(): React.ReactElement {
           ) : showLogin ? (
             <Navigate to="/login" replace />
           ) : (
-            <Layout user={user} />
+            <Layout user={user} onSignOut={handleSignOut} />
           )
         }
       >
@@ -90,6 +102,7 @@ export default function AppMsal(): React.ReactElement {
         <Route path="chat" element={<ChatPage />} />
         <Route path="documents" element={<DocumentManagement />} />
         <Route path="audit" element={<AuditLogs />} />
+        <Route path="operations" element={<OperationsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

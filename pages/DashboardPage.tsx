@@ -1,7 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from 'recharts';
-import { getDashboardSummary, getRecentChats, getSentiment } from '../services/dashboardApi';
+import {
+  getDashboardOverview,
+  getRecentChats,
+  getSentiment,
+  loadDashboardSummaryOnly,
+} from '../services/dashboardApi';
+import { ApiError } from '../services/apiClient';
 import type { DashboardSummary as Summary, RecentChatItem, SentimentResponse } from '../types/api';
 
 const usageData = [
@@ -44,24 +50,49 @@ function DashboardPage(): React.ReactElement {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [recentChats, setRecentChats] = useState<RecentChatItem[]>([]);
   const [sentiment, setSentiment] = useState<SentimentResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [kpisLoading, setKpisLoading] = useState(true);
+  const [extrasLoading, setExtrasLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      try {
-        const [s, chats, sent] = await Promise.all([getDashboardSummary(), getRecentChats(10), getSentiment(30)]);
-        if (!cancelled) {
-          setSummary(s);
-          setRecentChats(chats);
-          setSentiment(sent);
+
+    const loadExtras = () => {
+      Promise.allSettled([getRecentChats(10), getSentiment(30)])
+        .then(([chatsR, sentR]) => {
+          if (cancelled) return;
+          if (chatsR.status === 'fulfilled') setRecentChats(chatsR.value);
+          if (sentR.status === 'fulfilled') setSentiment(sentR.value);
+        })
+        .finally(() => { if (!cancelled) setExtrasLoading(false); });
+    };
+
+    const loadKpisThenExtras = () => {
+      loadDashboardSummaryOnly()
+        .then((s) => { if (!cancelled) setSummary(s); })
+        .catch(() => { if (!cancelled) setSummary(null); })
+        .finally(() => { if (!cancelled) setKpisLoading(false); });
+      loadExtras();
+    };
+
+    getDashboardOverview(10, 30)
+      .then((data) => {
+        if (cancelled) return;
+        setSummary(data.summary);
+        setRecentChats(data.recentChats);
+        setSentiment(data.sentiment);
+        setKpisLoading(false);
+        setExtrasLoading(false);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        if (e instanceof ApiError && e.status === 404) loadKpisThenExtras();
+        else {
+          setSummary(null);
+          setKpisLoading(false);
+          loadExtras();
         }
-      } catch {
-        if (!cancelled) setSummary(null);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
+      });
+
     return () => { cancelled = true; };
   }, []);
 
@@ -103,7 +134,10 @@ function DashboardPage(): React.ReactElement {
         </div>
       </div>
 
-      {loading && <p className="text-sm text-slate-500 mb-4">Loading dashboard...</p>}
+      {kpisLoading && <p className="text-sm text-slate-500 mb-4">Loading metrics…</p>}
+      {!kpisLoading && extrasLoading && (
+        <p className="text-sm text-slate-400 mb-4">Updating sentiment and recent chats…</p>
+      )}
 
       <div className="grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         {kpis.map((kpi) => (
