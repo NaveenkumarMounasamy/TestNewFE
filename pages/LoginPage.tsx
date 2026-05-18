@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import type { IPublicClientApplication } from '@azure/msal-browser';
 import { InteractionStatus } from '@azure/msal-browser';
-import { ADMIN_TEST_EMAIL, DEMO_LOGIN_EMAIL } from '../constants/auth';
+import { DEMO_LOGIN_EMAIL } from '../constants/auth';
 import { Icons } from '../constants';
 import { LOGIN_SCOPES } from '../services/authConfig';
 
@@ -126,13 +126,6 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLogin, useMsal = false, instanc
               </>
             )}
           </div>
-
-          {!useMsal && (
-            <p className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
-              Admin: <span className="font-semibold text-primary">{ADMIN_TEST_EMAIL}</span>
-              {' · '}User: <span className="font-semibold text-primary">{DEMO_LOGIN_EMAIL}</span>
-            </p>
-          )}
 
           <div className="mt-10 flex items-center gap-2 px-4 py-2 bg-slate-50 dark:bg-slate-800/50 rounded-full border border-slate-100 dark:border-slate-800">
             <span className="material-symbols-outlined text-[16px] text-slate-400 dark:text-slate-500">lock</span>
