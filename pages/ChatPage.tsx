@@ -1,10 +1,46 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { sendMessage as apiSendMessage, getChatHistory, getSessions, submitFeedback } from '../services/chatApi';
-import { historyItemToMessage, sessionItemToDisplay, formatMessageTime, type SessionDisplay } from '../services/chatHelpers';
+import {
+  historyItemToMessage,
+  sessionItemToDisplay,
+  formatMessageTime,
+  describeRulesDecision,
+  formatConfidencePercent,
+  isMandatoryHitlConfidence,
+  type SessionDisplay,
+} from '../services/chatHelpers';
+import { ApiError } from '../services/apiClient';
 import { Message } from '../types';
 import type { SendMessageResponse } from '../types/api';
-import { GENERAL_PROMPTS,GENERAL_PROMPT_RESPONSES } from '../constants';
+import type { ChatPipelineMeta } from '../types';
+import { GENERAL_PROMPTS, GENERAL_PROMPT_RESPONSES } from '../constants';
 
+function buildPipelineFromResponse(res: SendMessageResponse): ChatPipelineMeta | undefined {
+  const hitlActive = Boolean(res.isHitlPending || res.hitlTriggered || res.decisionType === 3);
+  if (
+    res.decisionType == null &&
+    !hitlActive &&
+    !(res.clarificationOptions?.length ?? 0) &&
+    !(res.decisionExplanation ?? '').trim() &&
+    res.overallConfidence == null
+  ) {
+    return undefined;
+  }
+  return {
+    decisionType: res.decisionType ?? undefined,
+    confidenceLevel: res.confidenceLevel,
+    clarificationOptions: res.clarificationOptions,
+    decisionExplanation: res.decisionExplanation,
+    isHitlPending: hitlActive,
+    hitlTriggered: hitlActive,
+    hitlReviewId: res.hitlReviewId,
+    escalationReason: res.escalationReason,
+    intentConfidence: res.intentConfidence,
+    ambiguityScore: res.ambiguityScore,
+    overallConfidence: res.overallConfidence,
+    originalQuery: res.originalQuery,
+  };
+}
 
 function ChatPage(): React.ReactElement {
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -212,17 +248,24 @@ try {
       excerpt: r.excerpt,
       downloadUrl: r.downloadUrl,
     })),
+    pipeline: buildPipelineFromResponse(res),
   };
 
   setMessages((prev) => [...prev, aiMessage]);
   loadSessions();
-    } catch {
+    } catch (e) {
+      const fallback =
+        e instanceof ApiError
+          ? e.message
+          : e instanceof Error
+            ? e.message
+            : 'Error processing request. Check connection.';
       setMessages((prev) => [
         ...prev,
         {
           id: `msg-${Date.now()}-err`,
           role: 'ai',
-          content: 'Error processing request. Check connection.',
+          content: fallback,
           timestamp: 'Error',
         },
       ]);
@@ -372,6 +415,93 @@ try {
                           </a>
                         ))}
                       </div>
+                    </div>
+                  )}
+                  {msg.pipeline && msg.role === 'ai' && (
+                    <div
+                      className={`mt-3 pt-3 border-t space-y-2 rounded-lg px-3 py-2 ${
+                        msg.pipeline.isHitlPending || msg.pipeline.hitlTriggered
+                          ? 'border-amber-300 dark:border-amber-700 bg-amber-50/90 dark:bg-amber-950/50'
+                          : isMandatoryHitlConfidence(msg.pipeline.overallConfidence)
+                            ? 'border-red-200 dark:border-red-800 bg-red-50/80 dark:bg-red-950/40'
+                            : 'border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/40'
+                      }`}
+                    >
+                      {(msg.pipeline.isHitlPending || msg.pipeline.hitlTriggered) && (
+                        <div className="flex gap-2 items-start rounded-md border border-amber-300 dark:border-amber-600 bg-white/80 dark:bg-slate-900/60 p-2.5">
+                          <span className="material-symbols-outlined text-amber-600 text-lg shrink-0">supervisor_account</span>
+                          <div>
+                            <p className="text-xs font-bold text-amber-900 dark:text-amber-100">Human review required</p>
+                            <p className="text-[11px] text-amber-800/90 dark:text-amber-200/90 mt-0.5 leading-snug">
+                              {msg.pipeline.escalationReason ||
+                                msg.pipeline.decisionExplanation ||
+                                'This question was escalated. No confident AI answer was generated.'}
+                            </p>
+                            {msg.pipeline.hitlReviewId && (
+                              <p className="text-[10px] text-amber-700/80 mt-1 font-mono">Review ID: {msg.pipeline.hitlReviewId}</p>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {(msg.pipeline.decisionType ?? null) !== undefined && describeRulesDecision(msg.pipeline.decisionType as number) && (
+                          <span
+                            className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded border ${
+                              msg.pipeline.isHitlPending
+                                ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                : 'bg-[#240A6B]/10 text-[#240A6B] dark:bg-purple-900/40 dark:text-purple-200 border-[#240A6B]/20'
+                            }`}
+                          >
+                            {describeRulesDecision(msg.pipeline.decisionType as number)}
+                          </span>
+                        )}
+                        {msg.pipeline.confidenceLevel && msg.pipeline.confidenceLevel !== 'UNKNOWN' && (
+                          <span
+                            className={`text-[10px] font-bold uppercase ${
+                              msg.pipeline.confidenceLevel === 'HITL' || isMandatoryHitlConfidence(msg.pipeline.overallConfidence)
+                                ? 'text-amber-700'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            {msg.pipeline.confidenceLevel}
+                          </span>
+                        )}
+                        {msg.pipeline.overallConfidence != null && (
+                          <span className="text-[10px] font-medium text-slate-500">
+                            Confidence {formatConfidencePercent(msg.pipeline.overallConfidence)}
+                          </span>
+                        )}
+                      </div>
+                      {!msg.pipeline.isHitlPending && msg.pipeline.decisionExplanation && (
+                        <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">{msg.pipeline.decisionExplanation}</p>
+                      )}
+                      {(msg.pipeline.clarificationOptions?.length ?? 0) > 0 && !msg.pipeline.isHitlPending && (
+                        <div>
+                          <p className="text-[10px] font-bold uppercase text-slate-400 mb-1">Clarification options</p>
+                          <ul className="text-xs text-slate-700 dark:text-slate-300 list-disc list-inside space-y-0.5">
+                            {msg.pipeline.clarificationOptions!.map((opt, optIdx) => (
+                              <li key={optIdx}>
+                                <button
+                                  type="button"
+                                  className="text-left hover:text-primary underline-offset-2 hover:underline"
+                                  onClick={() => setInputValue(opt)}
+                                >
+                                  {opt}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {msg.pipeline.isHitlPending && (
+                        <button
+                          type="button"
+                          className="text-xs font-semibold text-amber-800 dark:text-amber-200 underline"
+                          onClick={() => setInputValue(msg.pipeline?.originalQuery || '')}
+                        >
+                          Retry with a clearer question
+                        </button>
+                      )}
                     </div>
                   )}
                  {msg.role === 'ai' && msg.id && (

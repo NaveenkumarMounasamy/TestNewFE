@@ -5,24 +5,27 @@ import { Page } from '../types';
 
 interface LayoutProps {
   user?: { name: string; avatar: string; role: string };
+  isAdmin?: boolean;
+  onSignOut?: () => void;
 }
 
-const NAV_ITEMS: { id: Page; label: string; icon: string }[] = [
+const ALL_NAV_ITEMS: { id: Page; label: string; icon: string; adminOnly?: boolean }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
   { id: 'chat', label: 'Chat', icon: 'deployed_code' },
   { id: 'documents', label: 'Documents', icon: 'description' },
-  { id: 'audit', label: 'Audit', icon: 'history' },
+  { id: 'audit', label: 'Audit', icon: 'history', adminOnly: true },
+  { id: 'operations', label: 'Operations', icon: 'settings', adminOnly: true },
 ];
 
-const VALID_PATHS: Set<string> = new Set(NAV_ITEMS.map((item) => item.id));
-
-function Layout({ user }: LayoutProps): React.ReactElement {
+function Layout({ user, isAdmin = false, onSignOut }: LayoutProps): React.ReactElement {
+  const navItems = ALL_NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+  const validPaths = new Set(navItems.map((item) => item.id));
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
 
   const path = location.pathname.replace(/^\//, '') || 'dashboard';
-  const currentPage: Page = (VALID_PATHS.has(path) ? path : 'dashboard') as Page;
+  const currentPage: Page = (validPaths.has(path) ? path : 'dashboard') as Page;
 
   const goTo = (page: Page) => {
     navigate(`/${page}`);
@@ -49,7 +52,7 @@ function Layout({ user }: LayoutProps): React.ReactElement {
 
             {/* Desktop Nav */}
             <nav className="hidden md:flex items-center gap-2">
-              {NAV_ITEMS.map((item) => (
+              {navItems.map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -71,6 +74,16 @@ function Layout({ user }: LayoutProps): React.ReactElement {
               <span className="material-symbols-outlined text-[#16A34A] dark:text-green-400" style={{ fontSize: '16px', fontVariationSettings: "'FILL' 1" }}>verified_user</span>
               <span className="text-[10px] sm:text-[11px] font-bold text-[#16A34A] dark:text-green-400 uppercase tracking-wider">Secure</span>
             </div>
+
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={() => onSignOut()}
+                className="hidden sm:inline-flex text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-[#240A6B] dark:hover:text-white px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                Sign out
+              </button>
+            )}
 
             <button
               type="button"
@@ -96,7 +109,7 @@ function Layout({ user }: LayoutProps): React.ReactElement {
         {/* Mobile Nav Menu */}
         {isMobileMenuOpen && (
           <div className="md:hidden bg-white dark:bg-slate-900 border-b border-slate-100 p-4 space-y-2">
-            {NAV_ITEMS.map((item) => (
+            {navItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -108,6 +121,18 @@ function Layout({ user }: LayoutProps): React.ReactElement {
                 {item.label}
               </button>
             ))}
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSignOut();
+                  setIsMobileMenuOpen(false);
+                }}
+                className="w-full text-left px-4 py-3 text-sm font-semibold rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40"
+              >
+                Sign out
+              </button>
+            )}
           </div>
         )}
       </header>

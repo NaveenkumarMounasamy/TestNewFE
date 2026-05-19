@@ -32,7 +32,7 @@ function writeTokenToSessionStorage(value: string | null): void {
       window.sessionStorage.removeItem(STORAGE_KEYS.token);
     }
   } catch {
-    // ignore storage errors (e.g. quota, disabled)
+    /* ignore storage errors */
   }
 }
 
@@ -45,7 +45,7 @@ function writeUserEmailToSessionStorage(value: string | null): void {
       window.sessionStorage.removeItem(STORAGE_KEYS.userEmail);
     }
   } catch {
-    // ignore storage errors (e.g. quota, disabled)
+    /* ignore storage errors */
   }
 }
 
@@ -62,7 +62,7 @@ export function setUserEmail(email: string | null): void {
   writeUserEmailToSessionStorage(email);
 }
 
-/** Token used for dummy SSO (backend will return 401; we don't redirect to login so user can stay in app). */
+/** Dummy-login token (JWT auth on backend rejects it; APIs that use X-User-Email still work). */
 export const MOCK_TOKEN = 'mock-jwt-token';
 
 export function getAuthToken(): string | null {
@@ -78,11 +78,9 @@ export function isMockToken(): boolean {
   return token === MOCK_TOKEN;
 }
 
-/** Clear token and redirect to login (e.g. on 401). */
+/** Clear credentials and navigate to login (e.g. on 401 for protected endpoints). */
 export function clearAuthAndRedirectToLogin(): void {
-  token = null;
-  userEmail = null;
-  writeTokenToSessionStorage(null);
-  writeUserEmailToSessionStorage(null);
+  setAuthToken(null);
+  setUserEmail(null);
   window.location.pathname = '/login';
 }

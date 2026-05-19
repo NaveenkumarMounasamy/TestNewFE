@@ -1,10 +1,22 @@
-import { apiGet } from './apiClient';
+import { apiGet, ApiError } from './apiClient';
 import type {
   DashboardData,
+  DashboardOverview,
   DashboardSummary,
   RecentChatItem,
   SentimentResponse,
 } from '../types/api';
+
+/** GET /api/Dashboard/overview — one request (when API is deployed with overview). */
+export async function getDashboardOverview(
+  recentLimit = 10,
+  sentimentDays = 30
+): Promise<DashboardOverview> {
+  return apiGet<DashboardOverview>('/api/Dashboard/overview', {
+    recentLimit,
+    sentimentDays,
+  });
+}
 
 /** GET /api/Dashboard/summary */
 export async function getDashboardSummary(): Promise<DashboardSummary> {
@@ -28,4 +40,31 @@ export async function getChatSummary(fromDate: string, toDate: string): Promise<
 
 export async function getChatSummaryByTag(fromDate: string, toDate: string): Promise<DashboardData> {
   return apiGet<DashboardData>('/api/Dashboard/chat-tag-intelligence', { fromDate, toDate });
+}
+
+/**
+ * Loads dashboard data with minimal wait for KPIs.
+ * Uses /overview when available; otherwise summary first, then chats + sentiment in parallel.
+ */
+export async function loadDashboardData(
+  recentLimit = 10,
+  sentimentDays = 30
+): Promise<DashboardOverview> {
+  try {
+    return await getDashboardOverview(recentLimit, sentimentDays);
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 404) throw e;
+  }
+
+  const [summary, recentChats, sentiment] = await Promise.all([
+    getDashboardSummary(),
+    getRecentChats(recentLimit),
+    getSentiment(sentimentDays),
+  ]);
+  return { summary, recentChats, sentiment };
+}
+
+/** KPIs only — fastest path for progressive UI when /overview is missing. */
+export async function loadDashboardSummaryOnly(): Promise<DashboardSummary> {
+  return getDashboardSummary();
 }

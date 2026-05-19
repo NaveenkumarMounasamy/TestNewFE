@@ -2,6 +2,8 @@
 import React, { useState } from 'react';
 import type { IPublicClientApplication } from '@azure/msal-browser';
 import { InteractionStatus } from '@azure/msal-browser';
+import { DEMO_LOGIN_EMAIL } from '../constants/auth';
+import { Icons } from '../constants';
 import { LOGIN_SCOPES } from '../services/authConfig';
 
 interface LoginPageProps {
@@ -99,7 +101,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ onLogin, useMsal = false, instanc
                     value={email}
                     onChange={(e) => { setEmail(e.target.value); setEmailError(''); }}
                     onKeyDown={(e) => e.key === 'Enter' && handleSignIn()}
-                    placeholder="you@company.com"
+                    placeholder={DEMO_LOGIN_EMAIL}
                     disabled={loading}
                     className="w-full px-4 py-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all disabled:opacity-60 disabled:cursor-not-allowed"
                   />

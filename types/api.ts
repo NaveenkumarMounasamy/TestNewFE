@@ -1,4 +1,4 @@
-/** API types aligned with AthenIQ API (Azure AD, PascalCase routes) */
+/** API types aligned with AthenIQ API (.NET camelCase JSON, Pascal-case route segments) */
 
 // ---- Pagination (all list endpoints) ----
 export interface PaginatedList<T> {
@@ -36,9 +36,9 @@ export type RulesDecisionType = 0 | 1 | 2 | 3 | 4;
 export interface SendMessageResponse {
   messageId: string;
   response: string;
-  references: DocumentReferenceDto[];
+  references?: DocumentReferenceDto[];
   timestamp: string;
-  sessionName: string;
+  sessionName?: string;
   /** Populated when the pipeline creates a new session */
   sessionId?: string;
   /** Accuracy pipeline decision fields */
@@ -48,6 +48,12 @@ export interface SendMessageResponse {
   hitlReviewId?: string;
   clarificationOptions?: string[];
   decisionExplanation?: string;
+  hitlTriggered?: boolean;
+  escalationReason?: string;
+  intentConfidence?: number;
+  ambiguityScore?: number;
+  overallConfidence?: number;
+  originalQuery?: string;
 }
 
 /** MessageRole: 0 User, 1 Assistant, 2 System */
@@ -134,6 +140,12 @@ export interface SentimentResponse {
   trend: SentimentTrendPoint[];
 }
 
+export interface DashboardOverview {
+  summary: DashboardSummary;
+  recentChats: RecentChatItem[];
+  sentiment: SentimentResponse;
+}
+
 // ---- Admin API (/api/Admin) ----
 export interface AuditLogItem {
   id: string;
@@ -160,14 +172,127 @@ export interface AnalyticsDto {
   totalChats: number;
   totalFiles: number;
   averageFeedbackScore: number;
+  /** Audit log rows in the last 24 hours (UTC). */
+  eventsLast24h: number;
   dailyUsage: Array<{ date: string; users: number; chats: number; files: number }>;
 }
 
-// ---- Error format (API returns statusCode, message, errors) ----
+// ---- Governance (/api/governance) — JWT required ----
+export interface DocumentGovernanceSummaryDto {
+  totalDocuments: number;
+  pendingApproval: number;
+  approved: number;
+  rejected: number;
+  expired: number;
+  expiringSoon: number;
+  notIndexSynced: number;
+}
+
+/** Partial view; extend as UI needs grow */
+export interface DocumentGovernanceDto {
+  id: string;
+  documentId: string;
+  fileName: string;
+  approvalStatus?: number;
+  title?: string;
+  domain?: string;
+  rejectionReason?: string | null;
+  expiresAt?: string | null;
+  createdAt?: string;
+}
+
+export interface SubmitDocumentGovernanceDto {
+  documentId: string;
+  fileName: string;
+  title?: string;
+  domain?: string;
+  topic?: string;
+  sourceType?: string;
+  authorityLevel?: number;
+  regions?: string;
+  applicableRoles?: string;
+  version?: string;
+  ownerTeam?: string;
+  expiresAt?: string | null;
+}
+
+export interface ApproveDocumentDto {
+  approvalNotes: string;
+  authorityLevelOverride?: number | null;
+  expiresAt?: string | null;
+}
+
+export interface RejectDocumentDto {
+  rejectionReason: string;
+}
+
+// ---- Thresholds (/api/thresholds) — JWT ----
+export interface ThresholdProfileDto {
+  id?: string;
+  domain?: string;
+  minIntentConfidence?: number;
+  isArchived?: boolean;
+  version?: string;
+}
+
+// ---- Analytics enterprise (/api/analytics) — JWT ----
+/** Query window for analytics pipelines */
+export type AnalyticsWindowParams = {
+  /** ISO8601 */
+  from?: string;
+  to?: string;
+  bucket?: string;
+};
+
+/** Generic charts/metrics payloads — refine when building admin analytics UI */
+export type JsonRecord = Record<string, unknown>;
+
+// ---- Retrieval / preprocessing — JWT ----
+export interface RetrievalSearchBody {
+  rawQuery: string;
+  userContext?: {
+    role?: string;
+    region?: string;
+    userId?: string;
+    channel?: string;
+  };
+  options?: JsonRecord;
+}
+
+export interface QueryPreprocessBody {
+  rawQuery: string;
+  userContext?: RetrievalSearchBody['userContext'];
+}
+
+// ---- HITL (/api/Hitl) ----
+/** HitlStatus / HitlPriority / RulesDecisionReason are backend enums (serialized as int or string). */
+export interface HitlReviewDto {
+  id: string;
+  queryId: string;
+  sessionId: string;
+  originalQuery: string;
+  status: number | string;
+  priority: number | string;
+  triggerReason: number | string;
+  requestedByEmail: string;
+  assignedToEmail?: string | null;
+  candidateDocumentsJson?: string;
+  confidenceSnapshotJson?: string;
+  resolution?: number | string | null;
+  resolutionNotes?: string | null;
+  overrideAnswer?: string | null;
+  resolvedAt?: string | null;
+  slaDeadline: string;
+  slaBreached: boolean;
+  hoursUntilSla?: number;
+  createdAt: string;
+}
+
+// ---- Error format (prefer camelCase; backend middleware now emits camelCase) ----
 export interface ApiErrorBody {
   statusCode: number;
   message: string;
-  errors: Record<string, string[]> | null;
+  errors?: Record<string, string[]> | null;
 }
 
 export interface OverallMetrics {

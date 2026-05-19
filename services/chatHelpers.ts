@@ -91,3 +91,31 @@ export function sessionItemToDisplay(s: ChatSessionItem): SessionDisplay {
     messageCount: s.messageCount,
   };
 }
+
+/** True when overall routing confidence is below 25% (mandatory HITL threshold). */
+export function isMandatoryHitlConfidence(overall?: number | null): boolean {
+  return overall != null && overall < 0.25;
+}
+
+export function formatConfidencePercent(value?: number | null): string {
+  if (value == null || Number.isNaN(value)) return '—';
+  return `${Math.round(value * 100)}%`;
+}
+
+/** Label for RulesDecisionType (backend enum as int). */
+export function describeRulesDecision(decisionType?: number | null): string {
+  switch (decisionType) {
+    case 0:
+      return 'Answer';
+    case 1:
+      return 'Answer with caution';
+    case 2:
+      return 'Clarification';
+    case 3:
+      return 'HITL review';
+    case 4:
+      return 'Blocked';
+    default:
+      return decisionType != null ? `Decision (${decisionType})` : '';
+  }
+}
