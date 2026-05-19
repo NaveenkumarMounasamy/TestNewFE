@@ -130,9 +130,12 @@ function ChatPage(): React.ReactElement {
   const loadHistory = useCallback(async (sid: string) => {
     try {
       const list = await getChatHistory(sid);
-      setMessages(list.flatMap(historyItemToMessage));
+      const loaded = list.flatMap(historyItemToMessage);
+      setMessages(loaded);
+      setChatStarted(loaded.length > 0);
     } catch {
       setMessages([]);
+      setChatStarted(false);
     }
   }, []);
 
@@ -177,6 +180,8 @@ function ChatPage(): React.ReactElement {
   const handleSelectSession = (s: SessionDisplay) => {
     setSessionId(s.id);
     setSessionName(s.name);
+    setMessages([]);
+    setChatStarted(false);
     loadHistory(s.id);
     setIsSidebarOpen(false);
   };

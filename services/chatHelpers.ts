@@ -29,50 +29,63 @@ export function formatSessionTime(iso: string): string {
   }
 }
 
-/** MessageRole: 0 User, 1 Assistant, 2 System -> map to 'user' | 'ai' for UI */
-// export function historyItemToMessage(item: ChatHistoryItem): Message {
-//   return {
-//     id: item.id,
-//     role: item.role === 1 ? 'ai' : 'user',
-//     content: item.content,
-//     timestamp: formatMessageTime(item.timestamp),
-//     references: item.references?.length
-//       ? item.references.map((r) => ({ fileName: r.fileName, excerpt: r.excerpt, downloadUrl: r.downloadUrl ?? null }))
-//       : undefined,
-//   };
-// }
-// chatHelpers.ts
+/** Hackathon paired-turn shape (optional); live API uses per-message ChatHistoryItem. */
+type HistoryTurnItem = ChatHistoryItem & {
+  userQuestion?: string;
+  chatAnswer?: string;
+};
 
-export function historyItemToMessage(item: any): Message[] {
-  const messages: Message[] = [];
-
-  // User message
-  if (item.userQuestion) {
-    messages.push({
-      id: `${item.id}-user`,
-      role: 'user',
-      content: item.userQuestion,
-      timestamp: formatMessageTime(item.timestamp),
-    });
+/** Map one API history row to UI messages (supports both API shapes). */
+export function historyItemToMessage(item: HistoryTurnItem): Message[] {
+  // Hackathon paired-turn format (userQuestion + chatAnswer on one row)
+  if (item.userQuestion || item.chatAnswer) {
+    const messages: Message[] = [];
+    if (item.userQuestion) {
+      messages.push({
+        id: `${item.id}-user`,
+        role: 'user',
+        content: item.userQuestion,
+        timestamp: formatMessageTime(item.timestamp),
+      });
+    }
+    if (item.chatAnswer) {
+      messages.push({
+        id: String(item.id),
+        role: 'ai',
+        content: item.chatAnswer,
+        timestamp: formatMessageTime(item.timestamp),
+        references: item.references?.length
+          ? item.references.map((r) => ({
+              fileName: r.fileName,
+              excerpt: r.excerpt,
+              downloadUrl: r.downloadUrl ?? null,
+            }))
+          : undefined,
+      });
+    }
+    return messages;
   }
 
-  // AI message
-  if (item.chatAnswer) {
-    messages.push({
-      id: item.id,
-      role: 'ai',
-      content: item.chatAnswer,
-      timestamp: formatMessageTime(item.timestamp),
-      references: item.references?.map((r: any) => ({
-        fileName: r.fileName,
-        excerpt: r.excerpt,
-        downloadUrl: r.downloadUrl,
-        documentId: r.documentId,
-      })),
-    });
+  // Standard API: one row per message (role 0 = user, 1 = assistant)
+  if (item.content != null && item.content !== '') {
+    return [
+      {
+        id: item.id,
+        role: item.role === 1 ? 'ai' : 'user',
+        content: item.content,
+        timestamp: formatMessageTime(item.timestamp),
+        references: item.references?.length
+          ? item.references.map((r) => ({
+              fileName: r.fileName,
+              excerpt: r.excerpt,
+              downloadUrl: r.downloadUrl ?? null,
+            }))
+          : undefined,
+      },
+    ];
   }
 
-  return messages;
+  return [];
 }
 
 /** UI-friendly session for sidebar (from API or mock) */

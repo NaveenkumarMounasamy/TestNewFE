@@ -11,6 +11,7 @@ function DashboardPage(): React.ReactElement {
   const [loading, setLoading] = useState(true);
   const [tagLoading, setTagLoading] = useState(true);
   const [expandedTag, setExpandedTag] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const getDefaultDates = () => {
     const now = new Date();
@@ -27,6 +28,7 @@ function DashboardPage(): React.ReactElement {
   const fetchDashboard = useCallback(async (fromDate: string, toDate: string) => {
     setLoading(true);
     setTagLoading(true);
+    setLoadError(null);
 
     try {
       const summary = await getChatSummary(fromDate, toDate);
@@ -71,6 +73,11 @@ function DashboardPage(): React.ReactElement {
       console.error("Dashboard error:", error);
       setDashboardData(null);
       setTagIntelligence([]);
+      setLoadError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to load accuracy insights. Ensure the API exposes /api/Dashboard/chat-summary and chat-tag-intelligence.'
+      );
     } finally {
       setLoading(false);
       setTagLoading(false);
@@ -207,6 +214,12 @@ function DashboardPage(): React.ReactElement {
           </button>
         </div>
       </div>
+
+      {loadError && !loading && (
+        <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {loadError}
+        </div>
+      )}
 
       {loading ? (<div className="mb-8 space-y-4">
         {/* Row 1 — 4 skeleton cards */}

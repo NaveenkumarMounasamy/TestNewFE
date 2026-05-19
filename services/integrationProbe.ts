@@ -52,6 +52,8 @@ export async function runIntegrationProbes(): Promise<{
   const results = await Promise.all([
     probe('Health', 'GET /health', () => apiHealth()),
     probe('Dashboard', 'GET /api/Dashboard/summary', () => getDashboardSummary()),
+    probe('Chat summary', 'GET /api/Dashboard/chat-summary', () =>
+      import('./dashboardApi').then((m) => m.getChatSummary('2025-05-01', '2025-05-31'))),
     probe('Chat sessions', 'GET /api/Chat/sessions', () => getSessions(1, 5)),
     probe('Files', 'GET /api/Files', () => getFiles(1, 5)),
     probe('Rules', 'GET /api/Rules', () => getEngineRules()),
