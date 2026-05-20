@@ -38,8 +38,12 @@ export async function getChatSummary(fromDate: string, toDate: string): Promise<
   return apiGet<DashboardData>('/api/Dashboard/chat-summary', { fromDate, toDate });
 }
 
-export async function getChatSummaryByTag(fromDate: string, toDate: string): Promise<DashboardData> {
-  return apiGet<DashboardData>('/api/Dashboard/chat-tag-intelligence', { fromDate, toDate });
+export async function getChatSummaryByTag(fromDate: string, toDate: string, sourceFilter?: string): Promise<DashboardData> {
+  const params: any = { fromDate, toDate };
+  if (sourceFilter && sourceFilter !== 'All Results') {
+    params.sourceFilter = sourceFilter;
+  }
+  return apiGet<DashboardData>('/api/Dashboard/chat-tag-intelligence', params);
 }
 
 /**

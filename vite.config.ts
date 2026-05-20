@@ -8,7 +8,10 @@ export default defineConfig(({ mode }) => {
     /\/$/,
     ''
   );
-  const useProxy = env.VITE_API_USE_PROXY === '1' || env.VITE_API_USE_PROXY === 'true';
+  const useProxy =
+    mode === 'development' ||
+    env.VITE_API_USE_PROXY === '1' ||
+    env.VITE_API_USE_PROXY === 'true';
 
   return {
     server: {
@@ -17,7 +20,12 @@ export default defineConfig(({ mode }) => {
       // Browser calls same-origin /api/* ; Vite forwards to live Azure (avoids CORS blocks).
       proxy: useProxy
         ? {
-            '/api': { target: proxyTarget, changeOrigin: true, secure: true },
+            '/api': {
+              target: proxyTarget,
+              changeOrigin: true,
+              secure: true,
+              timeout: 120000,
+            },
             '/health': { target: proxyTarget, changeOrigin: true, secure: true },
           }
         : undefined,

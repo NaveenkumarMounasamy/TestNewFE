@@ -75,6 +75,18 @@ export interface ChatHistoryItem {
   role: MessageRole;
   timestamp: string;
   references: ChatHistoryReferenceItem[];
+  decisionType?: RulesDecisionType;
+  confidenceLevel?: string;
+  isHitlPending?: boolean;
+  hitlReviewId?: string;
+  clarificationOptions?: string[];
+  decisionExplanation?: string;
+  hitlTriggered?: boolean;
+  escalationReason?: string;
+  intentConfidence?: number;
+  ambiguityScore?: number;
+  overallConfidence?: number;
+  originalQuery?: string;
 }
 
 export interface ChatSessionItem {
@@ -95,8 +107,8 @@ export interface SubmitFeedbackRequest {
 }
 
 // ---- Files API (/api/Files) ----
-/** ProcessingStatus: 0 Pending, 1 Processing, 2 Completed, 3 Failed */
-export type ProcessingStatus = 0 | 1 | 2 | 3;
+/** ProcessingStatus: 0 Pending, 1 Processing, 2 Completed, 3 Failed, 4 BlobStored, 5 Indexing */
+export type ProcessingStatus = 0 | 1 | 2 | 3 | 4 | 5;
 
 export interface FileItem {
   id: string;
@@ -106,6 +118,7 @@ export interface FileItem {
   processingStatus: ProcessingStatus;
   contentType: string | null;
   downloadUrl: string | null;
+  errorMessage?: string;
 }
 
 export type UploadFileResponse = FileItem;
@@ -361,6 +374,7 @@ export interface DashboardData {
   accuracyDistribution: AccuracyDistribution;
   knowledgeGaps: KnowledgeGap[];
   tags: TagSummary[];
+  aiSuggestion?: string;
 }
 
 export interface SentimentItem {

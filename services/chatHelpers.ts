@@ -68,10 +68,11 @@ export function historyItemToMessage(item: HistoryTurnItem): Message[] {
 
   // Standard API: one row per message (role 0 = user, 1 = assistant)
   if (item.content != null && item.content !== '') {
+    const isAi = String(item.role) === '1' || String(item.role).toLowerCase() === 'assistant';
     return [
       {
         id: item.id,
-        role: item.role === 1 ? 'ai' : 'user',
+        role: isAi ? 'ai' : 'user',
         content: item.content,
         timestamp: formatMessageTime(item.timestamp),
         references: item.references?.length
@@ -80,6 +81,22 @@ export function historyItemToMessage(item: HistoryTurnItem): Message[] {
               excerpt: r.excerpt,
               downloadUrl: r.downloadUrl ?? null,
             }))
+          : undefined,
+        pipeline: (item.decisionType != null || item.hitlTriggered || item.isHitlPending || item.overallConfidence != null)
+          ? {
+              decisionType: item.decisionType,
+              confidenceLevel: item.confidenceLevel,
+              isHitlPending: item.isHitlPending ?? false,
+              hitlReviewId: item.hitlReviewId,
+              clarificationOptions: item.clarificationOptions,
+              decisionExplanation: item.decisionExplanation,
+              hitlTriggered: item.hitlTriggered ?? false,
+              escalationReason: item.escalationReason,
+              intentConfidence: item.intentConfidence,
+              ambiguityScore: item.ambiguityScore,
+              overallConfidence: item.overallConfidence,
+              originalQuery: item.originalQuery,
+            }
           : undefined,
       },
     ];

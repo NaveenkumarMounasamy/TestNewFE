@@ -1,4 +1,4 @@
-import { apiGet } from './apiClient';
+import { apiGet, apiGetBlob } from './apiClient';
 import type { AuditLogItem, AdminUserDto, AnalyticsDto } from '../types/api';
 import type { PaginatedList } from '../types/api';
 
@@ -13,6 +13,19 @@ export async function getAnalytics(days = 30): Promise<AnalyticsDto> {
 }
 
 /** GET /api/Admin/audit-logs - Admin role required */
-export async function getAuditLogs(pageNumber = 1, pageSize = 20): Promise<PaginatedList<AuditLogItem>> {
-  return apiGet<PaginatedList<AuditLogItem>>('/api/Admin/audit-logs', { pageNumber, pageSize });
+export async function getAuditLogs(pageNumber = 1, pageSize = 20, search?: string, days?: number, action?: string, entity?: string): Promise<PaginatedList<AuditLogItem>> {
+  return apiGet<PaginatedList<AuditLogItem>>('/api/Admin/audit-logs', { pageNumber, pageSize, search, days, action, entity });
+}
+
+/** GET /api/Admin/audit-logs/export - Admin role required */
+export async function exportAuditLogsCsv(search?: string, days?: number, action?: string, entity?: string): Promise<void> {
+  const { blob, filename } = await apiGetBlob('/api/Admin/audit-logs/export', { search, days, action, entity });
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename || 'AuditLogs_Export.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.URL.revokeObjectURL(url);
 }

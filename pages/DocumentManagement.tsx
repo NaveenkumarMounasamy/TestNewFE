@@ -1,10 +1,14 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getFiles, deleteFile, uploadFile } from '../services/filesApi';
+import { getFiles, deleteFile, uploadFile, bulkDownloadFiles, downloadFile, isAllowedUploadFileName } from '../services/filesApi';
+import { ApiError, formatApiErrorBody, isUsingDevProxy } from '../services/apiClient';
+import { getUserEmail } from '../services/auth';
+import { toast } from '../services/toast';
+import { getFileDescriptor, sanitiseFileName, isBlockedExtension, buildAcceptString, fileFingerprint } from '../services/fileTypes';
 import type { FileItem, ProcessingStatus } from '../types/api';
 
-const ACCEPT = '.pdf,.doc,.docx,.txt,.md';
-const MAX_MB = 100;
+const ACCEPT = buildAcceptString();
+const MAX_MB = 200;
 const MAX_BYTES = MAX_MB * 1024 * 1024;
 
 type UploadStatus = 'Pending' | 'Processing' | 'Completed' | 'Failed';
@@ -17,40 +21,7 @@ interface LocalFile {
   size: string;
   progress: number;
   status: UploadStatus;
-  icon: string;
-  color: 'red' | 'blue' | 'orange';
   error?: string;
-}
-
-const FILE_COLOR_CLASS = {
-  red: { bg: 'bg-red-50 dark:bg-red-900/20', text: 'text-red-600' },
-  blue: { bg: 'bg-blue-50 dark:bg-blue-900/20', text: 'text-blue-600' },
-  orange: { bg: 'bg-orange-50 dark:bg-orange-900/20', text: 'text-orange-600' },
-} as const;
-
-function formatSizeForUpload(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / 1024).toFixed(0)} KB`;
-}
-
-function getUploadIcon(name: string): string {
-  if (name.toLowerCase().endsWith('.pdf')) return 'picture_as_pdf';
-  if (name.toLowerCase().match(/\.(doc|docx)$/)) return 'description';
-  return 'description';
-}
-
-function getUploadColor(name: string): 'red' | 'blue' | 'orange' {
-  if (name.toLowerCase().endsWith('.pdf')) return 'red';
-  if (name.toLowerCase().match(/\.(doc|docx)$/)) return 'blue';
-  return 'orange';
-}
-
-const PROCESSING_STATUS_LABEL: Record<ProcessingStatus, string> = { 0: 'Pending', 1: 'Processing', 2: 'Completed', 3: 'Failed' };
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const mb = bytes / (1024 * 1024);
-  return `${mb.toFixed(1)} MB`;
 }
 
 function formatDate(iso: string): string {
@@ -61,19 +32,29 @@ function formatDate(iso: string): string {
   }
 }
 
-function contentTypeToLabel(ct: string | null): string {
-  const s = ct ?? '';
-  if (s.includes('pdf')) return 'PDF Document';
-  if (s.includes('word') || s.includes('document')) return 'Word Doc';
-  if (s.includes('sheet') || s.includes('excel')) return 'Excel Sheet';
-  return s || 'File';
+const PROCESSING_STATUS_LABEL: Record<ProcessingStatus, string> = { 0: 'Pending', 1: 'Processing', 2: 'Completed', 3: 'Failed', 4: 'Blob Synced', 5: 'Indexing' };
+const STATUS_FROM_API: Record<number, UploadStatus> = { 0: 'Pending', 1: 'Processing', 2: 'Completed', 3: 'Failed', 4: 'Processing', 5: 'Processing' };
+
+function uploadErrorMessage(err: unknown): string {
+  if (err instanceof ApiError) {
+    return formatApiErrorBody(err.body, err.message);
+  }
+  if (err instanceof Error) return err.message;
+  return 'Upload failed';
 }
 
-function getFileIcon(contentType: string | null): string {
-  const s = contentType ?? '';
-  if (s.includes('pdf')) return 'picture_as_pdf';
-  if (s.includes('word') || s.includes('document')) return 'description';
-  return 'table_chart';
+function formatSize(bytes: number | null | undefined): string {
+  if (bytes == null || isNaN(bytes) || bytes < 0) return '-';
+  if (bytes === 0) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  if (i === 0) return `${bytes} B`;
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+}
+
+function formatSizeForUpload(bytes: number): string {
+  return formatSize(bytes);
 }
 
 function DocumentManagement(): React.ReactElement {
@@ -83,69 +64,358 @@ function DocumentManagement(): React.ReactElement {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [deleteModalDoc, setDeleteModalDoc] = useState<FileItem | null>(null);
   const [pendingFiles, setPendingFiles] = useState<LocalFile[]>([]);
   const [uploading, setUploading] = useState(false);
   const [rejectedMessage, setRejectedMessage] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [downloadingBulk, setDownloadingBulk] = useState(false);
+  const [downloadingFileId, setDownloadingFileId] = useState<string | null>(null);
+  
+  // Premium Filters State
+  const [filterStatus, setFilterStatus] = useState<string>('All');
+  const [filterCategory, setFilterCategory] = useState<string>('All');
+  const [showFilters, setShowFilters] = useState(false);
+  const filterRef = useRef<HTMLDivElement>(null);
 
-  const loadFiles = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  // Synchronous re-entry guard — avoids race between setUploading(false) and re-click
+  const uploadingRef = useRef(false);
+  // Unmount guard — prevents state updates on unmounted component
+  const isMountedRef = useRef(true);
+  // Tracks the active processing toast ID so it can always be cleaned up
+  const activeToastIdRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      // Clean up any orphaned processing toast if user navigates away mid-upload
+      if (activeToastIdRef.current) {
+        toast.remove(activeToastIdRef.current);
+        activeToastIdRef.current = undefined;
+      }
+    };
+  }, []);
+
+  // Click-outside listener for the filter dropdown
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (filterRef.current && !filterRef.current.contains(event.target as Node)) {
+        setShowFilters(false);
+      }
+    };
+    if (showFilters) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [showFilters]);
+
+  const loadFiles = useCallback(async (isPolling = false) => {
+    if (!isPolling) setLoading(true);
+    // Only clear error on manual refresh, not on background poll
+    if (!isPolling) setError(null);
     try {
       const result = await getFiles(1, 50);
-      setFiles(result.items);
+      if (!isMountedRef.current) return;
+      setFiles((prev) => {
+        const fetchedIds = new Set(result.items.map((x) => x.id));
+        const missingOptimistic = prev.filter(
+          (x) =>
+            !fetchedIds.has(x.id) &&
+            Date.now() - new Date(x.uploadedAt).getTime() < 2 * 60 * 1000
+        );
+        return [...missingOptimistic, ...result.items].sort(
+          (a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
+        );
+      });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load files');
-      setFiles([]);
+      if (!isMountedRef.current) return;
+      if (!isPolling) {
+        setError(e instanceof Error ? e.message : 'Failed to load files');
+        setFiles([]);
+      }
     } finally {
-      setLoading(false);
+      if (isMountedRef.current && !isPolling) setLoading(false);
     }
   }, []);
+
+  const filteredFiles = files.filter(f => {
+    const desc = getFileDescriptor(f.fileName);
+    
+    // Asset Type Filter
+    if (filterCategory !== 'All') {
+      const ext = f.fileName.slice(f.fileName.lastIndexOf('.')).toLowerCase();
+      if (filterCategory === 'PDF' && ext !== '.pdf') return false;
+      if (filterCategory === 'DOCX' && ext !== '.docx' && ext !== '.doc') return false;
+      if (filterCategory === 'Text' && ext !== '.txt' && ext !== '.md') return false;
+      if (filterCategory === 'PPT/PPTX' && ext !== '.ppt' && ext !== '.pptx') return false;
+    }
+
+    // Status Filter
+    if (filterStatus !== 'All') {
+      const statusLabel = PROCESSING_STATUS_LABEL[f.processingStatus] || 'Pending';
+      if (filterStatus === 'Completed' && statusLabel !== 'Completed') return false;
+      if (filterStatus === 'Processing' && !['Processing', 'Blob Synced', 'Indexing'].includes(statusLabel)) return false;
+      if (filterStatus === 'Pending' && statusLabel !== 'Pending') return false;
+      if (filterStatus === 'Failed' && statusLabel !== 'Failed') return false;
+    }
+
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      if (!f.fileName.toLowerCase().includes(q) && !desc.category.toLowerCase().includes(q)) {
+        return false;
+      }
+    }
+    return true;
+  });
 
   useEffect(() => {
     loadFiles();
   }, [loadFiles]);
 
-  const handleDelete = async (id: string) => {
-    if (confirmDelete !== id) {
-      setConfirmDelete(id);
-      return;
+  const MAX_UPLOAD_RETRIES = 3;
+
+  const uploadOneEntry = useCallback(async (item: LocalFile): Promise<string | null> => {
+    if (!item.file) return null;
+    if (!isMountedRef.current) return null;
+
+    setPendingFiles((prev) =>
+      prev.map((f) => (f.id === item.id ? { ...f, status: 'Uploading' as const, progress: 20, error: undefined } : f))
+    );
+
+    let lastError: unknown = null;
+    for (let attempt = 1; attempt <= MAX_UPLOAD_RETRIES; attempt++) {
+      if (!isMountedRef.current) return null;
+
+      // Show attempt progress: 20% → 50% → 80%
+      const progress = Math.round(20 + ((attempt - 1) / MAX_UPLOAD_RETRIES) * 60);
+      setPendingFiles((prev) =>
+        prev.map((f) => (f.id === item.id ? { ...f, progress, error: undefined } : f))
+      );
+
+      try {
+        const res = await uploadFile(item.file);
+        if (!isMountedRef.current) return null;
+
+        // Upload succeeded, processing started — prepend to grid immediately
+        setFiles((prev) => {
+          const updated = [res, ...prev.filter((x) => x.id !== res.id)];
+          return updated.sort((a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime());
+        });
+        setPendingFiles((prev) =>
+          prev.map((f) =>
+            f.id === item.id
+              ? { ...f, fileId: res.id, fileName: res.fileName, size: formatSizeForUpload(res.size), status: 'Processing' as const, progress: 100 }
+              : f
+          )
+        );
+        return res.id;
+      } catch (err) {
+        lastError = err;
+        if (!isMountedRef.current) return null;
+
+        if (attempt < MAX_UPLOAD_RETRIES) {
+          // Show retry indicator and wait before next attempt
+          const retryMsg = `Retry ${attempt}/${MAX_UPLOAD_RETRIES - 1}…`;
+          setPendingFiles((prev) =>
+            prev.map((f) => (f.id === item.id ? { ...f, error: retryMsg } : f))
+          );
+          await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+        }
+      }
     }
-    setDeletingId(id);
+
+    // All retries exhausted
+    if (!isMountedRef.current) return null;
+    const msg = uploadErrorMessage(lastError);
+    setPendingFiles((prev) =>
+      prev.map((f) =>
+        f.id === item.id ? { ...f, status: 'Failed' as const, progress: 0, error: msg } : f
+      )
+    );
+    toast.error(`Failed to upload ${item.fileName} after ${MAX_UPLOAD_RETRIES} attempts: ${msg}`);
+    return null;
+  }, []);
+
+  const runUploads = useCallback(
+    async (entries: LocalFile[]) => {
+      // Synchronous re-entry guard
+      if (uploadingRef.current) return;
+      const queue = entries.filter((e) => e.file && (e.status === 'Pending' || e.status === 'Failed'));
+      if (queue.length === 0) return;
+
+      uploadingRef.current = true;
+      setUploading(true);
+      
+      const toastMsg = queue.length > 1 ? `Uploading ${queue.length} files...` : `Uploading ${queue[0].fileName}...`;
+      const toastId = toast.processing(toastMsg, 0);
+      activeToastIdRef.current = toastId;
+      
+      const uploadedFileIds: string[] = [];
+      const pendingLocalIds: string[] = [];
+      
+      // Phase 1: Upload sequentially
+      for (const item of queue) {
+        if (!isMountedRef.current) break;
+        const fileId = await uploadOneEntry(item);
+        if (fileId) {
+          uploadedFileIds.push(fileId);
+          pendingLocalIds.push(item.id);
+        }
+      }
+
+      // Phase 2: Poll for completion
+      if (uploadedFileIds.length > 0 && isMountedRef.current) {
+        toast.update(toastId, `Processing ${uploadedFileIds.length} file(s)...`);
+        const processingSet = new Set(uploadedFileIds);
+        let completed = 0;
+        let failed = 0;
+
+        while (processingSet.size > 0 && isMountedRef.current) {
+          await new Promise(r => setTimeout(r, 2000)); // Poll every 2s
+          if (!isMountedRef.current) break;
+          
+          try {
+            // Get latest status
+            const result = await getFiles(1, 100);
+            const serverFiles = result.items;
+            
+            // Update grid
+            setFiles((prev) => {
+              const fetchedIds = new Set(serverFiles.map((x) => x.id));
+              const missingOptimistic = prev.filter((x) => !fetchedIds.has(x.id));
+              return [...missingOptimistic, ...serverFiles].sort(
+                (a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
+              );
+            });
+
+            for (const fid of Array.from(processingSet)) {
+              const match = serverFiles.find(f => f.id === fid);
+              if (match) {
+                if (match.processingStatus === 2) {
+                  completed++;
+                  processingSet.delete(fid);
+                } else if (match.processingStatus === 3) {
+                  failed++;
+                  processingSet.delete(fid);
+                }
+              }
+            }
+          } catch {
+            // Ignore temporary polling errors
+          }
+        }
+
+        // Finalize toast and queue
+        if (isMountedRef.current) {
+          if (failed === 0) {
+            toast.success(uploadedFileIds.length > 1 ? `Successfully processed ${uploadedFileIds.length} files` : `File processed successfully`);
+          } else {
+            toast.warning(`${completed} completed, ${failed} failed.`);
+          }
+          
+          setPendingFiles(prev => prev.filter(f => !pendingLocalIds.includes(f.id)));
+        }
+      } else if (isMountedRef.current) {
+        // All uploads failed before reaching processing phase
+        toast.error(`Upload failed. Please retry.`);
+      }
+
+      if (activeToastIdRef.current) {
+        toast.remove(activeToastIdRef.current);
+        activeToastIdRef.current = undefined;
+      }
+
+      uploadingRef.current = false;
+    if (isMountedRef.current) setUploading(false);
+    },
+    [uploadOneEntry]
+  );
+
+  const handleDeleteClick = (id: string) => {
+    const doc = files.find(f => f.id === id);
+    if (doc) setDeleteModalDoc(doc);
+  };
+
+  const confirmDeleteFile = async () => {
+    if (!deleteModalDoc) return;
+    setDeletingId(deleteModalDoc.id);
     try {
-      await deleteFile(id);
-      setFiles((prev) => prev.filter((f) => f.id !== id));
-      setConfirmDelete(null);
-    } catch {
-      setError('Failed to delete file');
+      await deleteFile(deleteModalDoc.id);
+      setFiles((prev) => prev.filter((f) => f.id !== deleteModalDoc.id));
+      toast.success('File deleted successfully');
+      setDeleteModalDoc(null);
+    } catch (err) {
+      toast.error('Failed to delete file');
     } finally {
       setDeletingId(null);
     }
   };
 
-  const addFilesToPending = useCallback((fileList: File[]) => {
-    const selected = Array.from(fileList);
-    const valid = selected.filter((f) => f.size <= MAX_BYTES);
-    const rejected = selected.filter((f) => f.size > MAX_BYTES);
-    if (rejected.length > 0) {
-      const names = rejected.map((f) => `${f.name} (${formatSizeForUpload(f.size)})`).join(', ');
-      setRejectedMessage(`${rejected.length} file(s) not added (over ${MAX_MB} MB limit): ${names}`);
-      setTimeout(() => setRejectedMessage(null), 8000);
-    } else {
-      setRejectedMessage(null);
-    }
-    const newEntries: LocalFile[] = valid.map((f) => ({
-      id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}-${f.name}`,
-      file: f,
-      fileName: f.name,
-      size: formatSizeForUpload(f.size),
-      progress: 0,
-      status: 'Pending' as const,
-      icon: getUploadIcon(f.name),
-      color: getUploadColor(f.name),
-    }));
-    setPendingFiles((prev) => [...prev, ...newEntries]);
-  }, []);
+  const addFilesToPending = useCallback(
+    (fileList: File[]) => {
+      const selected = Array.from(fileList);
+      const tooLarge = selected.filter((f) => f.size > MAX_BYTES);
+      // Security gate: blocked executables reported separately with stronger message
+      const blocked = selected.filter((f) => f.size <= MAX_BYTES && isBlockedExtension(f.name));
+      const valid = selected.filter((f) => f.size <= MAX_BYTES && !isBlockedExtension(f.name));
+
+      const messages: string[] = [];
+      if (tooLarge.length > 0) {
+        messages.push(`${tooLarge.length} file(s) exceed the ${MAX_MB} MB limit`);
+      }
+      if (blocked.length > 0) {
+        toast.error(`${blocked.length} file(s) blocked — executables are not permitted`);
+      }
+      if (messages.length > 0) {
+        toast.error(messages.join(' · '));
+      }
+
+      if (valid.length === 0) return;
+
+      // Build new entries BEFORE calling setPendingFiles to avoid stale-closure
+      // in StrictMode where updater functions may run twice
+      const deduplicatedRef = { entries: [] as LocalFile[] };
+
+      setPendingFiles((prev) => {
+        const uniqueValid = valid.filter((f, index, self) =>
+          index === self.findIndex((t) => t.name === f.name && t.size === f.size && t.lastModified === f.lastModified) &&
+          !prev.some((existing) => existing.file?.name === f.name && existing.file?.size === f.size && existing.file?.lastModified === f.lastModified)
+        );
+        const duplicates = valid.length - uniqueValid.length;
+        if (duplicates > 0) {
+          toast.error(`${duplicates} duplicate file(s) prevented`);
+        }
+        if (uniqueValid.length === 0) {
+          deduplicatedRef.entries = [];
+          return prev;
+        }
+        const created: LocalFile[] = uniqueValid.map((f) => {
+          const descriptor = getFileDescriptor(sanitiseFileName(f.name));
+          return {
+            id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}-${fileFingerprint(f)}`,
+            file: f,
+            fileName: f.name,
+            size: formatSizeForUpload(f.size),
+            progress: 0,
+            status: 'Pending' as const,
+          };
+        });
+        deduplicatedRef.entries = created;
+        return [...prev, ...created];
+      });
+      
+      // Schedule auto-upload — reads from ref, not from closure, so StrictMode-safe
+      setTimeout(() => {
+        if (deduplicatedRef.entries.length > 0) {
+          void runUploads(deduplicatedRef.entries);
+        }
+      }, 0);
+    },
+    [runUploads]
+  );
 
   const onFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files;
@@ -153,59 +423,28 @@ function DocumentManagement(): React.ReactElement {
     e.target.value = '';
   };
 
-  const startUpload = useCallback(async () => {
-    const pending = pendingFiles.filter((f) => f.status === 'Pending' && f.file);
-    if (pending.length === 0) return;
-    setUploading(true);
-    for (const item of pending) {
-      if (!item.file) continue;
-      setPendingFiles((prev) => prev.map((f) => (f.id === item.id ? { ...f, status: 'Processing' as const, progress: 50 } : f)));
-      try {
-        const res = await uploadFile(item.file);
-        const statusMap: Record<number, UploadStatus> = { 0: 'Pending', 1: 'Processing', 2: 'Completed', 3: 'Failed' };
-        setPendingFiles((prev) =>
-          prev.map((f) =>
-            f.id === item.id
-              ? { ...f, fileId: res.id, fileName: res.fileName, size: formatSizeForUpload(res.size), status: statusMap[res.processingStatus] ?? 'Processing', progress: res.processingStatus === 2 ? 100 : 50 }
-              : f
-          )
-        );
-      } catch (err) {
-        setPendingFiles((prev) =>
-          prev.map((f) => (f.id === item.id ? { ...f, status: 'Failed' as const, error: err instanceof Error ? err.message : 'Upload failed' } : f))
-        );
-      }
-    }
-    setUploading(false);
-    loadFiles();
-  }, [pendingFiles, loadFiles]);
+  const startUpload = useCallback(() => {
+    const pending = pendingFiles.filter((f) => (f.status === 'Pending' || f.status === 'Failed') && f.file);
+    void runUploads(pending);
+  }, [pendingFiles, runUploads]);
 
   const removePendingFile = (id: string) => setPendingFiles((prev) => prev.filter((f) => f.id !== id));
   const clearPendingFiles = () => setPendingFiles([]);
 
+  // Stable ref for whether any grid file needs polling — avoids restarting the interval
+  // every time files array changes (which would cause a polling storm)
+  const hasProcessingFilesRef = useRef(false);
+  hasProcessingFilesRef.current = files.some((f) => f.processingStatus === 0 || f.processingStatus === 1);
+
   useEffect(() => {
-    const processingCount = pendingFiles.filter((f) => f.status === 'Processing' && f.fileId).length;
-    if (processingCount === 0) return;
-    const t = setInterval(async () => {
-      try {
-        const result = await getFiles(1, 100);
-        const list = result.items;
-        setPendingFiles((prev) =>
-          prev.map((f) => {
-            if (!f.fileId || f.status !== 'Processing') return f;
-            const updated = list.find((x) => x.id === f.fileId);
-            if (!updated) return f;
-            const statusMap: Record<number, UploadStatus> = { 0: 'Pending', 1: 'Processing', 2: 'Completed', 3: 'Failed' };
-            return { ...f, status: statusMap[updated.processingStatus] ?? f.status, progress: updated.processingStatus === 2 ? 100 : f.progress };
-          })
-        );
-        loadFiles();
-      } catch {
-        // ignore
+    // Interval is created ONCE and reads the ref on each tick — no interval storm
+    const t = setInterval(() => {
+      if (hasProcessingFilesRef.current) {
+        void loadFiles(true);
       }
-    }, 3000);
+    }, 4000);
     return () => clearInterval(t);
-  }, [pendingFiles.filter((f) => f.status === 'Processing').length, loadFiles]);
+  }, [loadFiles]);
 
   const totalSize = files.reduce((acc, f) => acc + f.size, 0);
   const completedCount = files.filter((f) => f.processingStatus === 2).length;
@@ -242,7 +481,16 @@ function DocumentManagement(): React.ReactElement {
             <span className="material-symbols-outlined text-2xl sm:text-3xl">upload_file</span>
           </div>
           <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white mb-2">Drop files to index</h3>
-          <p className="text-[11px] sm:text-sm font-medium text-slate-400 mb-6 max-w-sm px-4">AI will automatically OCR and tag your documents for semantic search.</p>
+          <p className="text-[11px] sm:text-sm font-medium text-slate-400 mb-2 max-w-sm px-4">AI will automatically OCR and tag your documents for semantic search.</p>
+          <div className="flex flex-wrap items-center justify-center gap-1.5 mb-6 px-4 max-w-lg">
+            <span className="text-[9px] font-black text-slate-400 mr-1 uppercase tracking-widest">Supported Formats:</span>
+            {['PDF', 'DOCX', 'XLSX', 'PPTX', 'TXT', 'CSV', 'JPG/PNG', 'ZIP'].map(ext => (
+              <span key={ext} className="px-2 py-1 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[9px] font-bold uppercase tracking-wider rounded-md shadow-sm border border-slate-200 dark:border-slate-700">
+                {ext}
+              </span>
+            ))}
+            <span className="text-[9px] font-bold text-slate-400 ml-2 py-1 px-2 rounded-md bg-slate-100 dark:bg-slate-800/50">Max {MAX_MB} MB</span>
+          </div>
           <div className="flex flex-col xs:flex-row gap-3 w-full sm:w-auto px-4 sm:px-0">
             <button type="button" onClick={() => fileInputRef.current?.click()} className="flex-1 sm:flex-none bg-[#240A6B] text-white px-6 py-2.5 sm:px-8 sm:py-3 rounded-xl font-bold text-xs sm:text-sm shadow-xl shadow-primary/20">
               Browse Files
@@ -271,11 +519,20 @@ function DocumentManagement(): React.ReactElement {
         </div>
       </div>
 
-      {rejectedMessage && (
-        <div className="mb-6 px-4 py-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-sm">
-          {rejectedMessage}
+      {!getUserEmail() && (
+        <div className="mb-6 px-4 py-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200 text-sm">
+          Sign in with your email so uploads are saved to your account.
         </div>
       )}
+
+      {!isUsingDevProxy() && typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1|0\.0\.0\.0|192\.168\.)/.test(window.location.hostname) && (
+        <div className="mb-6 px-4 py-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-sm">
+          API proxy is off — uploads may be blocked by CORS. Restart with <code className="font-mono text-xs">./start-dev.sh</code> or set{' '}
+          <code className="font-mono text-xs">VITE_API_USE_PROXY=1</code> in <code className="font-mono text-xs">.env.local</code>.
+        </div>
+      )}
+
+
 
       {pendingFiles.length > 0 && (
         <div className="mb-8 bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 overflow-hidden shadow-sm p-4 sm:p-6">
@@ -291,24 +548,24 @@ function DocumentManagement(): React.ReactElement {
               <button
                 type="button"
                 onClick={startUpload}
-                disabled={uploading || !pendingFiles.some((f) => f.status === 'Pending')}
+                disabled={uploading || !pendingFiles.some((f) => (f.status === 'Pending' || f.status === 'Failed') && f.file)}
                 className="bg-[#240A6B] hover:bg-[#240A6B]/90 text-white font-bold py-2.5 px-6 rounded-xl text-sm transition-colors flex items-center gap-2 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {uploading ? 'Uploading...' : 'Start Upload'}
+                {uploading ? 'Uploading...' : 'Retry failed'}
                 <span className="material-symbols-outlined text-sm">rocket_launch</span>
               </button>
             </div>
           </div>
           <div className="space-y-3">
             {pendingFiles.map((file) => {
-              const colorClass = FILE_COLOR_CLASS[file.color];
+              const descriptor = getFileDescriptor(file.fileName);
               return (
                 <div
                   key={file.id}
                   className={`rounded-lg border p-4 flex items-center gap-4 ${file.status === 'Failed' ? 'border-red-200 dark:border-red-900/30 bg-red-50/30 dark:bg-red-900/10' : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30'}`}
                 >
-                  <div className={`size-10 ${colorClass.bg} rounded flex items-center justify-center ${colorClass.text} shrink-0`}>
-                    <span className="material-symbols-outlined">{file.icon}</span>
+                  <div className={`size-10 ${descriptor.colorClass.bg} rounded flex items-center justify-center ${descriptor.colorClass.text} shrink-0`}>
+                    <span className="material-symbols-outlined">{descriptor.icon}</span>
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex justify-between items-center mb-1">
@@ -339,16 +596,147 @@ function DocumentManagement(): React.ReactElement {
         </div>
       )}
 
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 overflow-hidden shadow-sm">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 overflow-visible shadow-sm">
         <div className="p-4 sm:p-6 border-b border-slate-50 dark:border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
           <div className="relative flex-1 max-w-none sm:max-w-md">
             <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[20px]">search</span>
-            <input className="w-full pl-10 pr-4 py-2 sm:py-2.5 bg-slate-50 dark:bg-slate-800 border-none rounded-xl focus:ring-2 focus:ring-primary text-xs sm:text-sm font-semibold" placeholder="Search assets..." type="text" />
+            <input 
+              className="w-full pl-10 pr-4 py-2 sm:py-2.5 bg-slate-50 dark:bg-slate-800 border-none rounded-xl focus:ring-2 focus:ring-[#240A6B] text-xs sm:text-sm font-semibold transition-all" 
+              placeholder="Search assets..." 
+              type="text" 
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
           </div>
-          <button type="button" className="flex items-center justify-center gap-2 p-2.5 text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition-colors bg-slate-50 dark:bg-slate-800 rounded-xl">
-            <span className="material-symbols-outlined text-[20px]">filter_list</span>
-            <span className="text-xs font-bold sm:hidden">Filters</span>
-          </button>
+          
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                if (filteredFiles.length === 0) return;
+                setDownloadingBulk(true);
+                const toastId = toast.processing(`Preparing to download ${filteredFiles.length} file(s)...`);
+                try {
+                  const ids = filteredFiles.map(f => f.id);
+                  await bulkDownloadFiles(ids);
+                  toast.update(toastId, `Successfully initiated download.`, 'success');
+                  setTimeout(() => toast.remove(toastId), 3000);
+                } catch (err) {
+                  toast.update(toastId, 'Failed to download files.', 'error');
+                  setTimeout(() => toast.remove(toastId), 3000);
+                } finally {
+                  setDownloadingBulk(false);
+                }
+              }}
+              disabled={downloadingBulk || filteredFiles.length === 0}
+              className="flex items-center justify-center gap-2 px-4 py-2.5 transition-all rounded-xl font-bold text-xs sm:text-sm text-slate-600 hover:text-slate-900 dark:hover:text-slate-200 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {downloadingBulk ? (
+                <span className="material-symbols-outlined text-[18px] animate-spin">refresh</span>
+              ) : (
+                <span className="material-symbols-outlined text-[18px]">download</span>
+              )}
+              <span className="hidden sm:inline">Download All</span>
+            </button>
+
+            <div className="relative" ref={filterRef}>
+            <button 
+              type="button" 
+              onClick={() => setShowFilters(!showFilters)}
+              className={`flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2.5 transition-all rounded-xl font-bold text-xs sm:text-sm ${
+                showFilters || filterStatus !== 'All' || filterCategory !== 'All' 
+                  ? 'bg-[#240A6B] text-white shadow-lg shadow-[#240A6B]/20 ring-2 ring-[#240A6B] ring-offset-2 ring-offset-white dark:ring-offset-slate-900' 
+                  : 'text-slate-600 hover:text-slate-900 dark:hover:text-slate-200 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">tune</span>
+              <span>Filters</span>
+              {(filterStatus !== 'All' || filterCategory !== 'All') && (
+                <span className="flex items-center justify-center min-w-[20px] h-5 px-1 bg-white/20 text-white rounded-full text-[10px] ml-1 backdrop-blur-sm">
+                  {(filterStatus !== 'All' ? 1 : 0) + (filterCategory !== 'All' ? 1 : 0)}
+                </span>
+              )}
+            </button>
+
+            {showFilters && (
+              <div className="absolute right-0 mt-3 w-72 sm:w-80 bg-white dark:bg-slate-900 rounded-2xl shadow-[0_10px_40px_-10px_rgba(0,0,0,0.15)] dark:shadow-[0_10px_40px_-10px_rgba(0,0,0,0.5)] border border-slate-100 dark:border-slate-800 overflow-hidden z-50 animate-in fade-in zoom-in-95 slide-in-from-top-2 duration-200 origin-top-right">
+                <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/20 backdrop-blur-sm">
+                  <div className="flex items-center gap-2">
+                    <span className="material-symbols-outlined text-slate-400 text-[18px]">filter_alt</span>
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-white">Filter Assets</h4>
+                  </div>
+                  {(filterStatus !== 'All' || filterCategory !== 'All') && (
+                    <button 
+                      onClick={() => { setFilterStatus('All'); setFilterCategory('All'); }}
+                      className="text-[11px] font-bold text-[#240A6B] hover:text-[#1a074d] dark:text-indigo-400 dark:hover:text-indigo-300 transition-colors uppercase tracking-wider px-2 py-1 rounded hover:bg-[#240A6B]/5 dark:hover:bg-indigo-400/10"
+                    >
+                      Clear All
+                    </button>
+                  )}
+                </div>
+                
+                <div className="p-5 space-y-6">
+                  {/* Status Filter */}
+                  <div className="space-y-3">
+                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Processing Status</label>
+                    <div className="flex flex-wrap gap-2">
+                      {['All', 'Completed', 'Processing', 'Failed'].map(status => (
+                        <button
+                          key={status}
+                          onClick={() => setFilterStatus(status)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${
+                            filterStatus === status 
+                              ? 'bg-[#240A6B] border-[#240A6B] text-white shadow-md shadow-[#240A6B]/20' 
+                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:border-slate-300 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          {status}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Category Filter */}
+                  <div className="space-y-3">
+                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Asset Type</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {['All', 'PDF', 'DOCX', 'Text', 'PPT/PPTX'].map(cat => {
+                        const isSelected = filterCategory === cat;
+                        const icon = cat === 'All' ? 'all_inclusive' :
+                                     cat === 'PDF' ? 'picture_as_pdf' : 
+                                     cat === 'DOCX' ? 'description' : 
+                                     cat === 'Text' ? 'article' : 
+                                     cat === 'PPT/PPTX' ? 'slideshow' : 'feed';
+                                     
+                        return (
+                          <button
+                            key={cat}
+                            onClick={() => setFilterCategory(cat)}
+                            className={`px-3 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between transition-all border ${
+                              isSelected 
+                                ? 'bg-indigo-50 border-indigo-200 text-[#240A6B] dark:bg-indigo-900/20 dark:border-indigo-800/50 dark:text-indigo-300 shadow-sm' 
+                                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:border-slate-300 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-700'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2">
+                              <span className={`material-symbols-outlined text-[16px] ${isSelected ? 'opacity-100' : 'opacity-50'}`}>
+                                {icon}
+                              </span>
+                              {cat}
+                            </span>
+                            {isSelected && (
+                              <span className="material-symbols-outlined text-[14px]">check</span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+          </div>
         </div>
 
         {error && <div className="px-4 sm:px-6 py-3 text-sm text-red-600 dark:text-red-400">{error}</div>}
@@ -368,50 +756,127 @@ function DocumentManagement(): React.ReactElement {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
-                {files.length === 0 ? (
+                {filteredFiles.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 sm:px-6 py-8 text-center text-slate-500">No files yet. Upload from the area above.</td>
+                    <td colSpan={6} className="px-4 sm:px-6 py-8 text-center text-slate-500">
+                      {searchQuery ? 'No files match your search.' : 'No files yet. Upload from the area above.'}
+                    </td>
                   </tr>
                 ) : (
-                  files.map((doc) => (
+                  filteredFiles.map((doc) => {
+                    const desc = getFileDescriptor(doc.fileName);
+                    return (
                     <tr key={doc.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition-colors">
                       <td className="px-4 sm:px-6 py-4">
                         <div className="flex items-center gap-3 sm:gap-4">
-                          <div className={`size-8 sm:size-10 rounded-xl flex items-center justify-center shrink-0 ${(doc.contentType ?? '').includes('pdf') ? 'bg-red-50 text-red-600' : (doc.contentType ?? '').includes('word') || (doc.contentType ?? '').includes('document') ? 'bg-blue-50 text-blue-600' : 'bg-emerald-50 text-emerald-600'}`}>
-                            <span className="material-symbols-outlined text-lg">{getFileIcon(doc.contentType)}</span>
+                          <div className={`size-8 sm:size-10 rounded-xl flex items-center justify-center shrink-0 ${desc.colorClass.bg} ${desc.colorClass.text}`}>
+                            <span className="material-symbols-outlined text-lg">{desc.icon}</span>
                           </div>
-                          <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate max-w-[150px] sm:max-w-none">{doc.fileName}</span>
+                          <div className="min-w-0">
+                            <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate max-w-[150px] sm:max-w-none block">{doc.fileName}</span>
+                            <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">{desc.label}</span>
+                          </div>
                         </div>
                       </td>
-                      <td className="hidden sm:table-cell px-4 sm:px-6 py-4 text-[10px] font-bold text-slate-500 uppercase tracking-wider">{contentTypeToLabel(doc.contentType)}</td>
+                      <td className="hidden sm:table-cell px-4 sm:px-6 py-4">
+                        <span className={`inline-flex items-center justify-center px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-widest border border-slate-200 dark:border-slate-700 shadow-sm ${desc.colorClass.text}`}>
+                          {doc.fileName.includes('.') ? doc.fileName.split('.').pop()?.toUpperCase() : 'FILE'}
+                        </span>
+                      </td>
                       <td className="hidden md:table-cell px-4 sm:px-6 py-4 text-xs text-slate-400 font-mono">{formatSize(doc.size)}</td>
                       <td className="px-4 sm:px-6 py-4">
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[8px] sm:text-[9px] font-black uppercase tracking-widest ${doc.processingStatus === 2 ? 'bg-[#F0FDF4] text-[#16A34A] border border-green-100' : doc.processingStatus === 3 ? 'bg-red-50 text-red-700 border border-red-100' : 'bg-amber-50 text-amber-700 border border-amber-100'}`}>
-                          <span className={`w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full ${doc.processingStatus === 2 ? 'bg-[#16A34A]' : doc.processingStatus === 3 ? 'bg-red-500' : 'bg-amber-500'}`} />
-                          {PROCESSING_STATUS_LABEL[doc.processingStatus]}
+                        <span className="flex flex-col gap-1 items-start">
+                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[8px] sm:text-[9px] font-black uppercase tracking-widest ${doc.processingStatus === 2 ? 'bg-[#F0FDF4] text-[#16A34A] border border-green-100' : doc.processingStatus === 3 ? 'bg-red-50 text-red-700 border border-red-100' : 'bg-amber-50 text-amber-700 border border-amber-100'}`}>
+                            <span className={`w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full ${doc.processingStatus === 2 ? 'bg-[#16A34A]' : doc.processingStatus === 3 ? 'bg-red-500' : 'bg-amber-500'}`} />
+                            {PROCESSING_STATUS_LABEL[doc.processingStatus]}
+                            {!desc.supportsIndexing && doc.processingStatus === 2 && (
+                              <span className="ml-1 text-slate-400 normal-case font-normal tracking-normal">· stored</span>
+                            )}
+                          </span>
+                          {doc.processingStatus === 3 && doc.errorMessage && (
+                            <span className="text-[10px] text-red-500/80 font-medium max-w-[200px] leading-tight break-words">{doc.errorMessage}</span>
+                          )}
                         </span>
                       </td>
                       <td className="hidden lg:table-cell px-4 sm:px-6 py-4 text-xs font-semibold text-slate-400 tracking-tight">{formatDate(doc.uploadedAt)}</td>
                       <td className="px-4 sm:px-6 py-4 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          {doc.downloadUrl && (
-                            <a href={doc.downloadUrl} target="_blank" rel="noopener noreferrer" className="p-1.5 sm:p-2 text-slate-400 hover:text-[#240A6B] hover:bg-[#F2EFFB] rounded-lg transition-all" aria-label="View file">
-                              <span className="material-symbols-outlined text-[18px] sm:text-[20px]">visibility</span>
-                            </a>
+                          {doc.processingStatus !== 0 && (
+                            <button
+                              type="button"
+                              title="Download"
+                              aria-label="Download file"
+                              disabled={downloadingFileId === doc.id}
+                              onClick={async () => {
+                                setDownloadingFileId(doc.id);
+                                try {
+                                  await downloadFile(doc.id, doc.fileName);
+                                } catch {
+                                  toast.show('Download failed. Please try again.', 'error');
+                                } finally {
+                                  setDownloadingFileId(null);
+                                }
+                              }}
+                              className="p-1.5 sm:p-2 text-slate-400 hover:text-[#240A6B] hover:bg-[#F2EFFB] rounded-lg transition-all disabled:opacity-50"
+                            >
+                              <span className={`material-symbols-outlined text-[18px] sm:text-[20px] ${downloadingFileId === doc.id ? 'animate-spin' : ''}`}>
+                                {downloadingFileId === doc.id ? 'refresh' : 'download'}
+                              </span>
+                            </button>
                           )}
-                          <button type="button" onClick={() => handleDelete(doc.id)} disabled={deletingId === doc.id} className="p-1.5 sm:p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all disabled:opacity-50" aria-label="Delete file">
-                            {confirmDelete === doc.id ? 'Confirm?' : <span className="material-symbols-outlined text-[18px] sm:text-[20px]">delete</span>}
+
+                          <button type="button" onClick={() => handleDeleteClick(doc.id)} disabled={deletingId === doc.id} className="p-1.5 sm:p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all disabled:opacity-50" aria-label="Delete file">
+                            <span className="material-symbols-outlined text-[18px] sm:text-[20px]">delete</span>
                           </button>
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
         )}
       </div>
+
+      {deleteModalDoc && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 w-full max-w-sm shadow-2xl border border-slate-100 dark:border-slate-800 transform transition-all flex flex-col items-center text-center">
+            
+            <div className="w-16 h-16 rounded-full bg-red-50 dark:bg-red-900/20 flex items-center justify-center mb-5 ring-8 ring-red-50/50 dark:ring-red-900/10">
+              <span className="material-symbols-outlined text-red-500 text-3xl">delete</span>
+            </div>
+            
+            <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Delete Document?</h3>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 px-2">
+              Are you sure you want to permanently delete <strong className="text-slate-700 dark:text-slate-300 break-words font-semibold">{deleteModalDoc.fileName}</strong>? This action cannot be undone.
+            </p>
+
+            <div className="flex items-center gap-3 w-full">
+              <button 
+                onClick={() => setDeleteModalDoc(null)}
+                className="flex-1 px-4 py-3 rounded-2xl font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 transition-all active:scale-[0.98]"
+                disabled={deletingId !== null}
+              >
+                Cancel
+              </button>
+              <button 
+                onClick={confirmDeleteFile}
+                disabled={deletingId !== null}
+                className="flex-1 px-4 py-3 rounded-2xl font-bold text-white bg-red-500 hover:bg-red-600 hover:shadow-lg hover:shadow-red-500/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.98]"
+              >
+                {deletingId !== null ? (
+                  <span className="material-symbols-outlined text-lg animate-spin">refresh</span>
+                ) : (
+                  'Delete'
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

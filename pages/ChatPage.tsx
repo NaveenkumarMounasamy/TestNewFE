@@ -481,21 +481,27 @@ try {
                         <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">{msg.pipeline.decisionExplanation}</p>
                       )}
                       {(msg.pipeline.clarificationOptions?.length ?? 0) > 0 && !msg.pipeline.isHitlPending && (
-                        <div>
-                          <p className="text-[10px] font-bold uppercase text-slate-400 mb-1">Clarification options</p>
-                          <ul className="text-xs text-slate-700 dark:text-slate-300 list-disc list-inside space-y-0.5">
+                        <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-slate-700/60">
+                          <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2.5 flex items-center gap-1.5">
+                            <span className="material-symbols-outlined text-[14px]">lightbulb</span>
+                            Suggested Questions
+                          </p>
+                          <div className="flex flex-wrap gap-2">
                             {msg.pipeline.clarificationOptions!.map((opt, optIdx) => (
-                              <li key={optIdx}>
-                                <button
-                                  type="button"
-                                  className="text-left hover:text-primary underline-offset-2 hover:underline"
-                                  onClick={() => setInputValue(opt)}
-                                >
+                              <button
+                                key={optIdx}
+                                type="button"
+                                className="group relative text-left bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#240A6B] dark:hover:border-purple-500 rounded-xl px-3.5 py-2 transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 focus:outline-none focus:ring-2 focus:ring-[#240A6B]/50 max-w-full overflow-hidden flex items-start gap-2"
+                                onClick={() => setInputValue(opt)}
+                                aria-label={`Suggested question: ${opt}`}
+                              >
+                                <span className="material-symbols-outlined text-[#240A6B] dark:text-purple-400 text-[16px] opacity-70 group-hover:opacity-100 transition-opacity mt-0.5 shrink-0">chat_bubble</span>
+                                <span className="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 group-hover:text-[#240A6B] dark:group-hover:text-purple-300 leading-snug break-words">
                                   {opt}
-                                </button>
-                              </li>
+                                </span>
+                              </button>
                             ))}
-                          </ul>
+                          </div>
                         </div>
                       )}
                       {msg.pipeline.isHitlPending && (

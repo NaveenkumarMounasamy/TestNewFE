@@ -11,30 +11,52 @@ function DashboardPage(): React.ReactElement {
   const [loading, setLoading] = useState(true);
   const [tagLoading, setTagLoading] = useState(true);
   const [expandedTag, setExpandedTag] = useState<string | null>(null);
+  const [selectedLog, setSelectedLog] = useState<any | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [suggestionDismissed, setSuggestionDismissed] = useState(false);
+  const gapSectionRef = React.useRef<HTMLDivElement>(null);
 
   const getDefaultDates = () => {
     const now = new Date();
     const from = new Date(now.getFullYear(), now.getMonth(), 1);
-    const to = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-    const fmt = (d: Date) => d.toISOString().split("T")[0];
-    return { from: fmt(from), to: fmt(to) };
+    const fmt = (d: Date) => {
+      // Create a date handling timezone offset cleanly
+      const offset = d.getTimezoneOffset() * 60000;
+      return new Date(d.getTime() - offset).toISOString().split("T")[0];
+    };
+    return { from: fmt(from), to: fmt(now) };
   };
 
   const defaults = getDefaultDates();
   const [from, setFrom] = useState(defaults.from);
   const [to, setTo] = useState(defaults.to);
+  const [sourceFilter, setSourceFilter] = useState("All Results");
+  const [sortOrder, setSortOrder] = useState("Highest Score");
 
   const fetchDashboard = useCallback(async (fromDate: string, toDate: string) => {
     setLoading(true);
-    setTagLoading(true);
     setLoadError(null);
 
     try {
       const summary = await getChatSummary(fromDate, toDate);
       setDashboardData(summary);
+    } catch (error) {
+      console.error("Dashboard KPI error:", error);
+      setDashboardData(null);
+      setLoadError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to load accuracy insights.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-      const tagResponse = await getChatSummaryByTag(fromDate, toDate);
+  const fetchTags = useCallback(async (fromDate: string, toDate: string, srcFilter: string) => {
+    setTagLoading(true);
+    try {
+      const tagResponse = await getChatSummaryByTag(fromDate, toDate, srcFilter);
 
       const formattedTags = (tagResponse?.tags || []).map((item: any) => ({
         name: item.tagName || "",
@@ -52,7 +74,7 @@ function DashboardPage(): React.ReactElement {
         },
         logs: (item.logs || []).map((log: any) => ({
           accuray: log.accuracy || "-",
-          userId: log.userName || "-",  // <-- API gives userName
+          userId: log.userName || "-",
           question: log.question || "",
           response: log.response || "",
           category: log.category || "-",
@@ -68,18 +90,10 @@ function DashboardPage(): React.ReactElement {
       }));
 
       setTagIntelligence(formattedTags);
-
     } catch (error) {
-      console.error("Dashboard error:", error);
-      setDashboardData(null);
+      console.error("Tag intelligence error:", error);
       setTagIntelligence([]);
-      setLoadError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to load accuracy insights. Ensure the API exposes /api/Dashboard/chat-summary and chat-tag-intelligence.'
-      );
     } finally {
-      setLoading(false);
       setTagLoading(false);
     }
   }, []);
@@ -87,6 +101,10 @@ function DashboardPage(): React.ReactElement {
   useEffect(() => {
     fetchDashboard(from, to);
   }, [from, to, fetchDashboard]);
+
+  useEffect(() => {
+    fetchTags(from, to, sourceFilter);
+  }, [from, to, sourceFilter, fetchTags]);
 
   function buildKpis(m: OverallMetrics) {
     const n = (v?: number) => (v ?? 0).toLocaleString();
@@ -120,52 +138,73 @@ function DashboardPage(): React.ReactElement {
   const accuracyData = dashboardData ? buildAccuracyData(dashboardData.accuracyDistribution) : [];
   const avgScore = dashboardData?.accuracyDistribution?.overallPercentage
     ? dashboardData.accuracyDistribution.overallPercentage.toFixed(2)
-    : '0'; const knowledgeGaps = dashboardData?.knowledgeGaps ?? [];
+    : '0';
+  const knowledgeGaps = dashboardData?.knowledgeGaps ?? [];
+
+  // Derive AI suggestion client-side from live knowledgeGaps data
+  const computedAiSuggestion = React.useMemo(() => {
+    if (!dashboardData) return null;
+    const gaps = dashboardData.knowledgeGaps ?? [];
+    // Prefer backend-provided suggestion if available
+    if (dashboardData.aiSuggestion) return dashboardData.aiSuggestion;
+    if (gaps.length === 0) return 'All topics are currently well-supported by the knowledge base. No immediate action required.';
+    const topGap = gaps[0];
+    const totalGapQueries = gaps.reduce((sum, g) => sum + g.count, 0);
+    return `Detected ${topGap.count} unanswered queries in "${topGap.tagName}" (${totalGapQueries} total across ${gaps.length} gap${gaps.length > 1 ? 's' : ''}). Recommend uploading or normalizing knowledge base documents for this domain to improve coverage and reduce escalations.`;
+  }, [dashboardData]);
 
   type KpiItem = ReturnType<typeof buildKpis>[number];
 
   const KpiCard = ({ kpi }: { kpi: KpiItem }) => {
     const color = kpiSparkColors[kpi.label] ?? '#93c5fd';
+    const safeId = kpi.label.replace(/\s+/g, '-');
     return (
-      <div className="group relative rounded-xl border border-slate-200 bg-white p-5 flex flex-col justify-between min-h-[120px]">
-        <div className="flex items-start justify-between gap-2">
+      <div className="group relative rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col justify-between min-h-[140px] hover:shadow-xl hover:border-slate-300 dark:hover:border-slate-700 transition-all duration-300">
+        <div className="flex items-start justify-between gap-4 relative z-10">
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1">
-              <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">{kpi.label}</p>
+            <div className="flex items-center gap-1.5 mb-1">
+              <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">{kpi.label}</p>
               {kpiTooltips[kpi.label] && (
                 <div className="relative flex items-center">
-                  <span className="material-symbols-outlined text-[13px] text-slate-300 cursor-help">info</span>
-                  <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-52 bg-slate-800 text-white text-[11px] leading-relaxed rounded-lg px-3 py-2 opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity duration-200 z-50 shadow-lg">
+                  <span className="material-symbols-outlined text-[14px] text-slate-300 hover:text-slate-500 cursor-help transition-colors">info</span>
+                  <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-64 bg-slate-800 dark:bg-slate-700 text-white text-xs font-medium leading-relaxed rounded-xl px-4 py-3 opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 z-50 shadow-xl">
                     {kpiTooltips[kpi.label]}
-                    <div className="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-slate-800" />
+                    <div className="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-slate-800 dark:border-t-slate-700" />
                   </div>
                 </div>
               )}
             </div>
-            <p className="text-2xl sm:text-3xl font-bold text-slate-900 mt-1 leading-none">{kpi.value}</p>
+            <p className="text-3xl font-black text-slate-900 dark:text-white tracking-tight">{kpi.value}</p>
           </div>
           {kpiIcons[kpi.label] ? (
-            <div className="size-10 rounded-lg flex items-center justify-center shrink-0" style={{ backgroundColor: `${color}40` }}>
-              <span className="material-symbols-outlined text-xl" style={{ color }}>{kpiIcons[kpi.label]}</span>
+            <div className="size-12 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: `${color}15`, color: color }}>
+              <span className="material-symbols-outlined text-[24px]">{kpiIcons[kpi.label]}</span>
             </div>
           ) : (
-            <div className="w-20 h-10 shrink-0">
+            <div className="w-24 h-12 shrink-0 opacity-80 group-hover:opacity-100 transition-opacity">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={kpi.trendType === 'up' ? upSparkline : downSparkline} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
                   <defs>
-                    <linearGradient id={`grad-${kpi.label}`} x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor={color} stopOpacity={0.6} />
+                    <linearGradient id={`grad-${safeId}`} x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor={color} stopOpacity={0.4} />
                       <stop offset="95%" stopColor={color} stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <Area type="monotone" dataKey="v" stroke={color} strokeWidth={1.5} fill={color} dot={false} isAnimationActive={true} />
+                  <Area type="monotone" dataKey="v" stroke={color} strokeWidth={2} fill={`url(#grad-${safeId})`} dot={false} isAnimationActive={false} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
           )}
         </div>
-        <div className="mt-3">
-          {kpi.sub && <p className="text-xs text-slate-400">{kpi.sub}</p>}
+        <div className="mt-4 flex items-center gap-1.5">
+          {kpi.sub && (
+            <>
+              <span className={`material-symbols-outlined text-[14px] ${kpi.trendType === 'up' ? 'text-emerald-500' : 'text-rose-500'}`}>
+                {kpi.trendType === 'up' ? 'trending_up' : 'trending_down'}
+              </span>
+              <p className="text-xs font-semibold text-slate-500">{kpi.sub}</p>
+            </>
+          )}
         </div>
       </div>
     );
@@ -174,32 +213,41 @@ function DashboardPage(): React.ReactElement {
   return (
     <div className="max-w-[1280px] mx-auto p-4 sm:p-6 lg:p-10 w-full overflow-x-hidden">
 
-      <div className="mb-8 flex items-center justify-between gap-4">
-        <h1 className="text-xl font-bold">
-          Athen IQ – Accuracy Insights
-        </h1>
+      <div className="mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white">
+            Accuracy Insights
+          </h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 font-medium">
+            Enterprise AI Telemetry & Confidence Tracking
+          </p>
+        </div>
 
         <div className="flex items-center gap-3">
-
-          <input
-            type="date"
-            value={from}
-            max={to}
-            onChange={(e) => {
-              setFrom(e.target.value);
-            }}
-            className="text-sm px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-400"
-          />
-
-          <input
-            type="date"
-            value={to}
-            min={from}
-            onChange={(e) => {
-              setTo(e.target.value);
-            }}
-            className="text-sm px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-400"
-          />
+          <div className="flex items-center gap-2">
+            <input
+              type="date"
+              value={from}
+              max={new Date().toISOString().split("T")[0]}
+              onChange={(e) => {
+                const newFrom = e.target.value;
+                setFrom(newFrom);
+                if (newFrom && to && newFrom > to) {
+                  setTo(newFrom);
+                }
+              }}
+              className="text-sm font-bold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 shadow-sm focus:outline-none focus:ring-2 focus:ring-[#240A6B] dark:focus:ring-indigo-500 cursor-pointer [&::-webkit-clear-button]:hidden [&::-webkit-inner-spin-button]:hidden"
+            />
+            <span className="text-slate-400 font-black text-sm">→</span>
+            <input
+              type="date"
+              value={to}
+              min={from}
+              max={new Date().toISOString().split("T")[0]}
+              onChange={(e) => setTo(e.target.value)}
+              className="text-sm font-bold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 shadow-sm focus:outline-none focus:ring-2 focus:ring-[#240A6B] dark:focus:ring-indigo-500 cursor-pointer disabled:opacity-50 [&::-webkit-clear-button]:hidden [&::-webkit-inner-spin-button]:hidden"
+            />
+          </div>
 
           <button
             onClick={() => {
@@ -208,9 +256,9 @@ function DashboardPage(): React.ReactElement {
               setTo(d.to);
             }}
             title="Reset to default"
-            className="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 transition-colors"
+            className="flex items-center justify-center p-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 transition-colors"
           >
-            <span className="material-symbols-outlined text-[18px]">filter_alt_off</span>
+            <span className="material-symbols-outlined text-[20px]">filter_alt_off</span>
           </button>
         </div>
       </div>
@@ -458,230 +506,401 @@ function DashboardPage(): React.ReactElement {
                         </div>
                         <div className="flex items-center gap-3 shrink-0">
                           <span className="text-xs text-slate-400 whitespace-nowrap">{gap.count} queries</span>
-                          {/* {gap.actionVariant === "primary" ? (
-                      <button className="text-xs font-semibold px-3 py-1 rounded-md bg-slate-800 dark:bg-slate-100 text-white dark:text-slate-900 hover:opacity-90 transition-opacity whitespace-nowrap">
-                        {gap.action}
-                      </button>
-                    ) : (
-                      <button className="text-xs font-semibold px-3 py-1 rounded-md border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap">
-                        {gap.action}
-                      </button>
-                    )} */}
                         </div>
                       </div>
                     ))}
                   </div>
 
                   {/* AI Suggested Action panel */}
-                  <div className="lg:w-[300px] shrink-0 bg-slate-50 dark:bg-slate-800/50 border-t lg:border-t-0 lg:border-l border-slate-100 dark:border-slate-800 p-4 sm:p-5 flex flex-col justify-between gap-4">
-                    <div>
-                      <div className="flex items-center gap-2 mb-3">
-                        <span className="material-symbols-outlined text-blue-600 dark:text-blue-400 text-xl">auto_awesome</span>
-                        <span className="text-[10px] sm:text-xs font-black uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                          AI Suggested Action
-                        </span>
-                      </div>
-                      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                        Detected high failure rate for{" "}
-                        <strong className="text-slate-900 dark:text-white">"Remote Work Stipend"</strong>.
-                        Multiple sources mention varied amounts. Suggesting normalization of 2024 policy document.
-                      </p>
-                    </div>
-                    <div className="flex gap-2">
-                      <button className="flex-1 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold transition-colors">
-                        Bulk Resolve Gaps
-                      </button>
-                      <button className="px-3 sm:px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-600 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors">
-                        Dismiss
-                      </button>
-                    </div>
-                  </div>
+                  {!suggestionDismissed ? (
+                   <div className="lg:w-[300px] shrink-0 bg-gradient-to-b from-blue-50 to-slate-50 dark:from-blue-950/30 dark:to-slate-800/50 border-t lg:border-t-0 lg:border-l border-blue-100 dark:border-blue-900/40 p-4 sm:p-5 flex flex-col justify-between gap-4">
+                     <div>
+                       <div className="flex items-center gap-2 mb-3">
+                         <span className="material-symbols-outlined text-blue-600 dark:text-blue-400 text-xl">auto_awesome</span>
+                         <span className="text-[10px] sm:text-xs font-black uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                           AI Suggested Action
+                         </span>
+                       </div>
+                       {loading ? (
+                         <div className="space-y-2 animate-pulse">
+                           <div className="h-3 bg-blue-100 dark:bg-blue-900/40 rounded-full w-full" />
+                           <div className="h-3 bg-blue-100 dark:bg-blue-900/40 rounded-full w-4/5" />
+                           <div className="h-3 bg-blue-100 dark:bg-blue-900/40 rounded-full w-3/5" />
+                         </div>
+                       ) : (
+                         <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                           {computedAiSuggestion}
+                         </p>
+                       )}
+                     </div>
+                     <div className="flex gap-2">
+                       <button
+                         onClick={() => {
+                           gapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                         }}
+                         className="flex-1 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold transition-all shadow-sm hover:shadow-blue-500/25"
+                       >
+                         Bulk Resolve Gaps
+                       </button>
+                       <button
+                         onClick={() => setSuggestionDismissed(true)}
+                         className="px-3 sm:px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-600 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                       >
+                         Dismiss
+                       </button>
+                     </div>
+                   </div>
+                  ) : (
+                   <div className="lg:w-[300px] shrink-0 bg-slate-50 dark:bg-slate-800/30 border-t lg:border-t-0 lg:border-l border-slate-100 dark:border-slate-800 p-4 sm:p-5 flex flex-col items-center justify-center gap-3 text-center">
+                     <span className="material-symbols-outlined text-slate-300 dark:text-slate-600 text-4xl">check_circle</span>
+                     <p className="text-xs text-slate-400 dark:text-slate-500 font-medium">AI suggestion dismissed.</p>
+                     <button
+                       onClick={() => setSuggestionDismissed(false)}
+                       className="text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 underline underline-offset-2"
+                     >
+                       Show again
+                     </button>
+                   </div>
+                  )}
                 </div>
               </div>
             </div>
+
             {/* ── Tag Intelligence & Accuracy Distribution Grid ── */}
-            <div className="mt-8 rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-              <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-                <h3 className="font-bold text-lg">
+            <div className="mt-8 rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden flex flex-col">
+              <div className="px-6 py-4 border-b border-slate-100 flex flex-col md:flex-row items-center justify-between gap-4">
+                <h3 className="font-bold text-lg text-slate-800">
                   Tag Intelligence & Accuracy Distribution
                 </h3>
-              </div>
-
-              {/* Header */}
-              <div className="grid grid-cols-[2fr_1fr_1fr_2fr_2fr_1fr] px-6 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider bg-slate-50">
-                <div>Tag Name</div>
-                <div>Total Queries</div>
-                <div>Accuracy</div>
-                <div>Distribution</div>
-                <div>Top Source</div>
-                <div>Status</div>
-              </div>
-
-              {tagIntelligence.map((tag) => {
-                const isOpen = expandedTag === tag.name;
-
-                return (
-                  <React.Fragment key={tag.name}>
-                    {/* Main Row */}
-                    <div
-                      onClick={() => setExpandedTag(isOpen ? null : tag.name)}
-                      className="grid grid-cols-[2fr_1fr_1fr_2fr_2fr_1fr] px-6 py-4 items-center border-t border-slate-100 hover:bg-slate-50 transition cursor-pointer"
+                <div className="flex items-center gap-3">
+                  <div className="relative">
+                    <select
+                      value={sourceFilter}
+                      onChange={(e) => setSourceFilter(e.target.value)}
+                      className="appearance-none pl-4 pr-10 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all cursor-pointer"
                     >
-                      {/* Tag Name */}
-                      <div className="font-semibold text-slate-800 flex items-center gap-2">
-                        <span
-                          className={`material-symbols-outlined text-sm transition-transform ${isOpen ? "rotate-90" : ""
-                            }`}
-                        >
-                          chevron_right
-                        </span>
-                        {tag.name}
-                      </div>
+                      <option value="All Results">All Sources</option>
+                      <option value="Knowledge Base">Knowledge Base</option>
+                      <option value="AI Generated">AI Generated</option>
+                      <option value="Conversations">Conversations</option>
+                      <option value="External Sources">External Sources</option>
+                    </select>
+                    <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none text-[20px]">
+                      expand_more
+                    </span>
+                  </div>
 
-                      {/* Total */}
-                      <div className="text-slate-700">
-                        {(tag.total ?? 0).toLocaleString()}          </div>
+                  <div className="relative">
+                    <select
+                      value={sortOrder}
+                      onChange={(e) => setSortOrder(e.target.value)}
+                      className="appearance-none pl-4 pr-10 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all cursor-pointer"
+                    >
+                      <option value="Highest Score">Highest Score</option>
+                      <option value="Lowest Score">Lowest Score</option>
+                      <option value="Source Type">Source Grouping</option>
+                    </select>
+                    <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none text-[20px]">
+                      sort
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="overflow-x-auto custom-scrollbar w-full">
+                <div className="min-w-[900px]">
+                  {/* Header */}
+                  <div className="grid grid-cols-[2fr_1fr_1fr_2fr_2fr_1fr] px-6 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wider bg-slate-50">
+                    <div>Tag Name</div>
+                    <div>Total Queries</div>
+                    <div>Accuracy</div>
+                    <div>Distribution</div>
+                    <div>Top Source</div>
+                    <div>Status</div>
+                  </div>
 
-                      {/* Accuracy */}
-                      <div
-                        className={`font-semibold ${tag.accuracy > 85
-                            ? "text-emerald-600"
-                            : tag.accuracy > 70
-                              ? "text-amber-500"
-                              : "text-red-600"
-                          }`}
-                      >
-                        {tag.accuracy}%
-                      </div>
-
-                      {/* 🔥 Segmented Distribution (UNCHANGED) */}
-                      <div>
-                        <div className="flex h-2 w-40 rounded-full overflow-hidden bg-slate-100">
-                          {[
-                            { value: tag.distribution?.mostAccurate, color: "#22c55e" },
-                            { value: tag.distribution?.moderatelyAccurate, color: "#14b8a6" },
-                            { value: tag.distribution?.lessAccurate, color: "#f59e0b" },
-                            { value: tag.distribution?.noResponse, color: "#fb923c" },
-                            { value: tag.distribution?.ambiguity, color: "#ef4444" },
-                            { value: tag.distribution?.conflict, color: "#be123c" },
-                          ]
-                            .filter((item) => item.value > 0)
-                            .map((item, idx) => (
-                              <div
-                                key={idx}
-                                style={{
-                                  width: `${item.value}%`,
-                                  backgroundColor: item.color,
-                                }}
-                              />
-                            ))}
-                        </div>
-                      </div>
-
-                      {/* Top Source */}
-                      <div className="text-blue-600 text-sm">
-                        {tag.source}
-                      </div>
-
-                      {/* Status */}
-                      <div>
-                        <span
-                          className={`text-xs font-semibold px-2 py-1 rounded ${tag.accuracy > 85
-                              ? "bg-emerald-100 text-emerald-700"
-                              : tag.accuracy > 50
-                                ? "bg-amber-100 text-amber-700"
-                                : "bg-red-100 text-red-600"
-                            }`}
-                        >
-                          {tag.status}
-                        </span>
-                      </div>
+                  {tagLoading ? (
+                    <div className="px-6 py-16 text-center text-slate-500 flex flex-col items-center justify-center gap-4">
+                      <div className="size-8 border-[3px] border-slate-200 border-t-indigo-600 rounded-full animate-spin"></div>
+                      <p className="text-sm font-semibold tracking-wide">Refreshing Intelligence Data...</p>
                     </div>
+                  ) : tagIntelligence.length === 0 ? (
+                    <div className="px-6 py-12 text-center text-slate-500 flex flex-col items-center gap-2">
+                      <span className="material-symbols-outlined text-4xl text-slate-300">search_off</span>
+                      <p className="text-sm font-semibold">No tag intelligence data available for the selected filters.</p>
+                    </div>
+                  ) : (
+                    tagIntelligence.map((tag) => {
+                      const isOpen = expandedTag === tag.name;
 
-                    {/* Expanded Section (Flat continuation style) */}
-                    {isOpen && (
-                      <div className="bg-slate-50 border-t border-slate-200 px-6 py-6">
-
-                        <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
-
-                          {/* Nested Header */}
-                          <div className="grid grid-cols-[1fr_2fr_3fr_1.2fr_1fr_1.5fr_0.8fr] px-4 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 bg-slate-100">
-                            <div>User Name</div>
-                            <div>Question</div>
-                            <div>Response</div>
-                            <div>Accuracy</div>
-                            <div>Confidence %</div>
-                            <div>Source</div>
-                            <div>Feedback</div>
-                          </div>
-
-                          {tag.logs?.map((log, index) => (
-                            <div
-                              key={index}
-                              className="grid grid-cols-[1fr_2fr_3fr_1.2fr_1fr_1.5fr_0.8fr] px-4 py-4 items-center text-sm border-t border-slate-100"
-                            >
-                              <div className="text-xs text-slate-500">
-                                {log.userId}
-                              </div>
-
-                              <div className="italic text-slate-800">
-                                {log.question}
-                              </div>
-
-                              <div className="text-slate-600 truncate">
-                                {log.response}
-                              </div>
-
-                              <div>
-                                <span className="text-xs  whitespace-nowrap bg-slate-100 px-2 py-1 rounded inline-block">
-                                  {log.accuray}
-                                </span>
-                              </div>
-
-                              <div
-                                className={`font-semibold ${log.confidence === 0
-                                    ? ""
-                                    : log.confidence > 85
-                                      ? "text-emerald-600"
-                                      : log.confidence > 70
-                                        ? "text-amber-500"
-                                        : "text-red-600"
+                      return (
+                        <React.Fragment key={tag.name}>
+                          {/* Main Row */}
+                          <div
+                            onClick={() => setExpandedTag(isOpen ? null : tag.name)}
+                            className="grid grid-cols-[2fr_1fr_1fr_2fr_2fr_1fr] px-6 py-4 items-center border-t border-slate-100 hover:bg-slate-50 transition cursor-pointer"
+                          >
+                            {/* Tag Name */}
+                            <div className="font-semibold text-slate-800 flex items-center gap-2">
+                              <span
+                                className={`material-symbols-outlined text-sm transition-transform ${isOpen ? "rotate-90" : ""
                                   }`}
                               >
-                                {log.confidence === 0 ? "-" : `${log.confidence}%`}
-                              </div>
+                                chevron_right
+                              </span>
+                              {tag.name}
+                            </div>
 
-                              <div className="text-blue-600 text-xs">
-                                {log.source}
-                              </div>
+                            {/* Total */}
+                            <div className="text-slate-700">
+                              {(tag.total ?? 0).toLocaleString()}          </div>
 
-                              <div>
-                                <span
-                                  className={`material-symbols-outlined text-lg ${log.feedback === "negative"
-                                      ? "text-red-500"
-                                      : log.feedback === "positive"
-                                        ? "text-emerald-500"
-                                        : "text-gray-400"
-                                    }`}
-                                >
-                                  {log.feedback === "negative"
-                                    ? "thumb_down"
-                                    : log.feedback === "positive"
-                                      ? "thumb_up"
-                                      : "remove"}
-                                </span>
+                            {/* Accuracy */}
+                            <div
+                              className={`font-semibold ${tag.accuracy > 85
+                                  ? "text-emerald-600"
+                                  : tag.accuracy > 70
+                                    ? "text-amber-500"
+                                    : "text-red-600"
+                                }`}
+                            >
+                              {tag.accuracy}%
+                            </div>
+
+                            {/* 🔥 Segmented Distribution */}
+                            <div>
+                              <div className="flex h-2 w-40 rounded-full overflow-hidden bg-slate-100">
+                                {[
+                                  { value: tag.distribution?.mostAccurate, color: "#22c55e" },
+                                  { value: tag.distribution?.moderatelyAccurate, color: "#14b8a6" },
+                                  { value: tag.distribution?.lessAccurate, color: "#f59e0b" },
+                                  { value: tag.distribution?.noResponse, color: "#fb923c" },
+                                  { value: tag.distribution?.ambiguity, color: "#ef4444" },
+                                  { value: tag.distribution?.conflict, color: "#be123c" },
+                                ]
+                                  .filter((item) => item.value > 0)
+                                  .map((item, idx) => (
+                                    <div
+                                      key={idx}
+                                      style={{
+                                        width: `${item.value}%`,
+                                        backgroundColor: item.color,
+                                      }}
+                                    />
+                                  ))}
                               </div>
                             </div>
-                          ))}
 
-                        </div>
-                      </div>
-                    )}
-                  </React.Fragment>
-                );
-              })}
+                            {/* Top Source */}
+                            <div className="text-blue-600 text-sm">
+                              {tag.source}
+                            </div>
+
+                            {/* Status */}
+                            <div>
+                              <span
+                                className={`text-xs font-semibold px-2 py-1 rounded ${tag.accuracy > 85
+                                    ? "bg-emerald-100 text-emerald-700"
+                                    : tag.accuracy > 50
+                                      ? "bg-amber-100 text-amber-700"
+                                      : "bg-red-100 text-red-600"
+                                  }`}
+                              >
+                                {tag.status}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Expanded Section (Flat continuation style) */}
+                          {isOpen && (
+                            <div className="bg-slate-50 border-t border-slate-200 px-6 py-6 shadow-inner">
+                              <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+                                <div className="overflow-x-auto custom-scrollbar w-full">
+                                  <div className="min-w-[1100px]">
+                                    {/* Nested Header */}
+                                    <div className="grid grid-cols-[1.5fr_2.5fr_3fr_1fr_1fr_1.5fr_0.8fr] gap-4 px-6 py-3.5 text-[10px] font-black uppercase tracking-widest text-slate-500 bg-slate-50 border-b border-slate-200">
+                                      <div>User Name</div>
+                                      <div>Question</div>
+                                      <div>Response</div>
+                                      <div>Accuracy</div>
+                                      <div>Confidence</div>
+                                      <div>Source</div>
+                                      <div className="text-center">Feedback</div>
+                                    </div>
+
+                                    <div className="divide-y divide-slate-100">
+                                      {[...(tag.logs || [])]
+                                        .sort((a: any, b: any) => {
+                                          if (sortOrder === "Highest Score") return b.confidence - a.confidence;
+                                          if (sortOrder === "Lowest Score") return a.confidence - b.confidence;
+                                          if (sortOrder === "Source Type") return a.source.localeCompare(b.source);
+                                          return 0;
+                                        })
+                                        .map((log: any, index: number) => (
+                                        <div
+                                          key={index}
+                                          onClick={() => setSelectedLog(log)}
+                                          className="grid grid-cols-[1.5fr_2.5fr_3fr_1fr_1fr_1.5fr_0.8fr] gap-4 px-6 py-4 items-start text-sm hover:bg-slate-50/50 transition-colors cursor-pointer"
+                                        >
+                                          <div className="text-xs font-semibold text-slate-600 truncate" title={log.userId}>
+                                            {log.userId}
+                                          </div>
+
+                                          <div className="italic text-slate-700 text-[13px] leading-relaxed line-clamp-3" title={log.question}>
+                                            {log.question}
+                                          </div>
+
+                                          <div className="text-slate-600 text-[13px] leading-relaxed line-clamp-3" title={log.response}>
+                                            {log.response}
+                                          </div>
+
+                                          <div className="pt-0.5">
+                                            <span className="text-[11px] font-bold tracking-wide whitespace-nowrap bg-slate-100 text-slate-600 px-2 py-1 rounded-md border border-slate-200">
+                                              {log.accuray}
+                                            </span>
+                                          </div>
+
+                                          <div
+                                            className={`font-bold pt-0.5 ${log.confidence === 0
+                                                ? "text-slate-400"
+                                                : log.confidence > 85
+                                                  ? "text-emerald-600"
+                                                  : log.confidence > 70
+                                                    ? "text-amber-500"
+                                                    : "text-red-600"
+                                              }`}
+                                          >
+                                            {log.confidence === 0 ? "-" : `${log.confidence}%`}
+                                          </div>
+
+                                          <div className="text-blue-600 text-xs font-medium pt-0.5 truncate" title={log.source}>
+                                            {log.source}
+                                          </div>
+
+                                          <div className="flex justify-center pt-0.5">
+                                            <span
+                                              className={`material-symbols-outlined text-[18px] ${log.feedback === "negative"
+                                                  ? "text-red-500"
+                                                  : log.feedback === "positive"
+                                                    ? "text-emerald-500"
+                                                    : "text-slate-300"
+                                                }`}
+                                            >
+                                              {log.feedback === "negative"
+                                                ? "thumb_down"
+                                                : log.feedback === "positive"
+                                                  ? "thumb_up"
+                                                  : "remove"}
+                                            </span>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </React.Fragment>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
             </div>
           </>)}
+
+      {/* ── Log Details Modal ── */}
+      {selectedLog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
+          <div 
+            className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-3xl overflow-hidden flex flex-col max-h-[90vh] border border-slate-200 dark:border-slate-700"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
+              <div className="flex items-center gap-3">
+                <div className="size-8 rounded-lg bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[18px]">forum</span>
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 dark:text-white text-base">Interaction Detail</h3>
+                  <p className="text-xs font-medium text-slate-500">{selectedLog.userId}</p>
+                </div>
+              </div>
+              <button 
+                onClick={() => setSelectedLog(null)}
+                className="size-8 flex items-center justify-center rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-600 transition-colors"
+              >
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 overflow-y-auto custom-scrollbar space-y-6">
+              
+              {/* Question */}
+              <div className="bg-[#F8F9FC] dark:bg-slate-800/50 rounded-xl p-5 border border-slate-100 dark:border-slate-700/50">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="material-symbols-outlined text-sm text-[#240A6B] dark:text-indigo-400">help</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">User Query</span>
+                </div>
+                <p className="text-slate-800 dark:text-slate-200 font-medium leading-relaxed italic text-[15px]">
+                  "{selectedLog.question}"
+                </p>
+              </div>
+
+              {/* Response */}
+              <div className="bg-white dark:bg-slate-800 rounded-xl p-5 border border-slate-200 dark:border-slate-700 shadow-sm">
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="material-symbols-outlined text-sm text-emerald-600 dark:text-emerald-400">auto_awesome</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">AI Response</span>
+                </div>
+                <p className="text-slate-700 dark:text-slate-300 leading-relaxed text-[14px] whitespace-pre-wrap">
+                  {selectedLog.response}
+                </p>
+              </div>
+
+              {/* Metadata Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-2">
+                <div className="flex flex-col gap-1 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Accuracy</span>
+                  <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">{selectedLog.accuray}</span>
+                </div>
+                
+                <div className="flex flex-col gap-1 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Confidence</span>
+                  <span className={`text-sm font-bold ${selectedLog.confidence > 85 ? "text-emerald-600" : selectedLog.confidence > 70 ? "text-amber-500" : "text-red-600"}`}>
+                    {selectedLog.confidence === 0 ? "-" : `${selectedLog.confidence}%`}
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-1 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Source</span>
+                  <span className="text-sm font-semibold text-blue-600 dark:text-blue-400 truncate" title={selectedLog.source}>
+                    {selectedLog.source}
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-1 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Feedback</span>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span className={`material-symbols-outlined text-[16px] ${selectedLog.feedback === "negative" ? "text-red-500" : selectedLog.feedback === "positive" ? "text-emerald-500" : "text-slate-400"}`}>
+                      {selectedLog.feedback === "negative" ? "thumb_down" : selectedLog.feedback === "positive" ? "thumb_up" : "remove"}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 capitalize">
+                      {selectedLog.feedback === "positive" ? "Positive" : selectedLog.feedback === "negative" ? "Negative" : "None"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </div>
+          {/* Backdrop click handler */}
+          <div className="fixed inset-0 -z-10" onClick={() => setSelectedLog(null)} />
+        </div>
+      )}
+
     </div>
   );
 }
