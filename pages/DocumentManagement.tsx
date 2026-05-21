@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getFiles, deleteFile, uploadFile, bulkDownloadFiles, downloadFile, isAllowedUploadFileName } from '../services/filesApi';
+import { getFiles, deleteFile, uploadFile, bulkDownloadFiles, downloadFile, getFileDownloadUrl, isAllowedUploadFileName } from '../services/filesApi';
 import { ApiError, formatApiErrorBody, isUsingDevProxy } from '../services/apiClient';
 import { getUserEmail } from '../services/auth';
 import { toast } from '../services/toast';
-import { getFileDescriptor, sanitiseFileName, isBlockedExtension, buildAcceptString, fileFingerprint } from '../services/fileTypes';
+import { getFileDescriptor, sanitiseFileName, isUploadAllowed, buildAcceptString, fileFingerprint } from '../services/fileTypes';
 import type { FileItem, ProcessingStatus } from '../types/api';
 
 const ACCEPT = buildAcceptString();
@@ -32,7 +32,7 @@ function formatDate(iso: string): string {
   }
 }
 
-const PROCESSING_STATUS_LABEL: Record<ProcessingStatus, string> = { 0: 'Pending', 1: 'Processing', 2: 'Completed', 3: 'Failed', 4: 'Blob Synced', 5: 'Indexing' };
+const PROCESSING_STATUS_LABEL: Record<ProcessingStatus, string> = { 0: 'Pending', 1: 'Processing', 2: 'Completed', 3: 'Failed', 4: 'Processing', 5: 'Processing' };
 const STATUS_FROM_API: Record<number, UploadStatus> = { 0: 'Pending', 1: 'Processing', 2: 'Completed', 3: 'Failed', 4: 'Processing', 5: 'Processing' };
 
 function uploadErrorMessage(err: unknown): string {
@@ -78,6 +78,16 @@ function DocumentManagement(): React.ReactElement {
   const [showFilters, setShowFilters] = useState(false);
   const filterRef = useRef<HTMLDivElement>(null);
 
+  // Preview state — BUG #22
+  const [previewDoc, setPreviewDoc] = useState<{ url: string; fileName: string; isImage: boolean } | null>(null);
+  const [previewingFileId, setPreviewingFileId] = useState<string | null>(null);
+
+  // Pagination state — BUG #31
+  const PAGE_SIZE = 15;
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const currentPageRef = useRef(1); // Safe ref for polling closure
+
   // Synchronous re-entry guard — avoids race between setUploading(false) and re-click
   const uploadingRef = useRef(false);
   // Unmount guard — prevents state updates on unmounted component
@@ -113,19 +123,22 @@ function DocumentManagement(): React.ReactElement {
   }, [showFilters]);
 
   const loadFiles = useCallback(async (isPolling = false) => {
+    const p = currentPageRef.current;
     if (!isPolling) setLoading(true);
     // Only clear error on manual refresh, not on background poll
     if (!isPolling) setError(null);
     try {
-      const result = await getFiles(1, 50);
+      const result = await getFiles(p, PAGE_SIZE);
       if (!isMountedRef.current) return;
+      setTotalCount(result.totalCount);
       setFiles((prev) => {
         const fetchedIds = new Set(result.items.map((x) => x.id));
-        const missingOptimistic = prev.filter(
+        // Only merge optimistic (recently uploaded) items on page 1
+        const missingOptimistic = (p === 1) ? prev.filter(
           (x) =>
             !fetchedIds.has(x.id) &&
             Date.now() - new Date(x.uploadedAt).getTime() < 2 * 60 * 1000
-        );
+        ) : [];
         return [...missingOptimistic, ...result.items].sort(
           (a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
         );
@@ -139,18 +152,34 @@ function DocumentManagement(): React.ReactElement {
     } finally {
       if (isMountedRef.current && !isPolling) setLoading(false);
     }
-  }, []);
+  }, [PAGE_SIZE]);
+
+  // ---------------------------------------------------------------------------
+  // Shared filter engine — single source of truth for category→extension mapping
+  // ---------------------------------------------------------------------------
+  const FILE_CATEGORY_FILTERS: Record<string, (ext: string) => boolean> = {
+    'All':      () => true,
+    'PDF':      (ext) => ext === '.pdf',
+    'DOC/DOCX': (ext) => ext === '.doc' || ext === '.docx',
+    'TXT':      (ext) => ext === '.txt' || ext === '.md',
+    'PPT/PPTX': (ext) => ext === '.ppt' || ext === '.pptx',
+    'XLSX':     (ext) => ext === '.xls' || ext === '.xlsx',
+    'CSV':      (ext) => ext === '.csv',
+    'ZIP':      (ext) => ext === '.zip' || ext === '.rar' || ext === '.7z' || ext === '.tar' || ext === '.gz',
+    'JPG/PNG':  (ext) => ext === '.jpg' || ext === '.jpeg' || ext === '.png' || ext === '.gif' || ext === '.bmp' || ext === '.webp' || ext === '.tiff' || ext === '.tif',
+    'HTML':     (ext) => ext === '.html' || ext === '.htm',
+  };
 
   const filteredFiles = files.filter(f => {
     const desc = getFileDescriptor(f.fileName);
     
-    // Asset Type Filter
+    // Asset Type Filter — normalized extension matching via shared filter engine
     if (filterCategory !== 'All') {
-      const ext = f.fileName.slice(f.fileName.lastIndexOf('.')).toLowerCase();
-      if (filterCategory === 'PDF' && ext !== '.pdf') return false;
-      if (filterCategory === 'DOCX' && ext !== '.docx' && ext !== '.doc') return false;
-      if (filterCategory === 'Text' && ext !== '.txt' && ext !== '.md') return false;
-      if (filterCategory === 'PPT/PPTX' && ext !== '.ppt' && ext !== '.pptx') return false;
+      const ext = f.fileName.includes('.') 
+        ? '.' + f.fileName.split('.').pop()!.toLowerCase()
+        : '';
+      const matchFn = FILE_CATEGORY_FILTERS[filterCategory];
+      if (matchFn && !matchFn(ext)) return false;
     }
 
     // Status Filter
@@ -171,11 +200,41 @@ function DocumentManagement(): React.ReactElement {
     return true;
   });
 
+  // Reload files when page changes
   useEffect(() => {
+    currentPageRef.current = currentPage;
     loadFiles();
-  }, [loadFiles]);
+  }, [loadFiles, currentPage]);
+
+  // Reset to page 1 when search/filter changes
+  useEffect(() => { setCurrentPage(1); }, [searchQuery, filterStatus, filterCategory]);
+
 
   const MAX_UPLOAD_RETRIES = 3;
+
+  // BUG #29 — Extract basename from file paths (handles iOS/Android paths like /private/var/.../photo.jpg)
+  const extractBaseName = (path: string): string =>
+    path.split(/[/\\]/).filter(Boolean).pop() ?? path;
+
+  // BUG #22 — Preview handler: fetch SAS URL and open preview modal
+  const handlePreview = useCallback(async (doc: import('../types/api').FileItem) => {
+    setPreviewingFileId(doc.id);
+    try {
+      const { url } = await getFileDownloadUrl(doc.id);
+      const ext = (doc.fileName.split('.').pop() ?? '').toLowerCase();
+      const isImage = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'svg', 'tif', 'tiff'].includes(ext);
+      const isPreviewable = isImage || ext === 'pdf';
+      if (isPreviewable) {
+        setPreviewDoc({ url, fileName: doc.fileName, isImage });
+      } else {
+        await downloadFile(doc.id, doc.fileName);
+      }
+    } catch {
+      toast.show('Preview unavailable. Please try downloading instead.', 'error');
+    } finally {
+      setPreviewingFileId(null);
+    }
+  }, []);
 
   const uploadOneEntry = useCallback(async (item: LocalFile): Promise<string | null> => {
     if (!item.file) return null;
@@ -358,16 +417,16 @@ function DocumentManagement(): React.ReactElement {
     (fileList: File[]) => {
       const selected = Array.from(fileList);
       const tooLarge = selected.filter((f) => f.size > MAX_BYTES);
-      // Security gate: blocked executables reported separately with stronger message
-      const blocked = selected.filter((f) => f.size <= MAX_BYTES && isBlockedExtension(f.name));
-      const valid = selected.filter((f) => f.size <= MAX_BYTES && !isBlockedExtension(f.name));
+      // Security gate: strictly enforce allowed extensions
+      const unsupported = selected.filter((f) => f.size <= MAX_BYTES && !isUploadAllowed(f.name));
+      const valid = selected.filter((f) => f.size <= MAX_BYTES && isUploadAllowed(f.name));
 
       const messages: string[] = [];
       if (tooLarge.length > 0) {
         messages.push(`${tooLarge.length} file(s) exceed the ${MAX_MB} MB limit`);
       }
-      if (blocked.length > 0) {
-        toast.error(`${blocked.length} file(s) blocked — executables are not permitted`);
+      if (unsupported.length > 0) {
+        toast.error('Unsupported file type. Please upload only PDF, DOCX, PPT, XLSX, CSV, TXT, JPG/PNG, HTML, or ZIP files.');
       }
       if (messages.length > 0) {
         toast.error(messages.join(' · '));
@@ -393,11 +452,13 @@ function DocumentManagement(): React.ReactElement {
           return prev;
         }
         const created: LocalFile[] = uniqueValid.map((f) => {
-          const descriptor = getFileDescriptor(sanitiseFileName(f.name));
+          // BUG #29: Normalize mobile paths (e.g. iOS /private/var/mobile/.../photo.jpg -> photo.jpg)
+          const normalizedName = extractBaseName(f.name);
+          const descriptor = getFileDescriptor(sanitiseFileName(normalizedName));
           return {
             id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}-${fileFingerprint(f)}`,
             file: f,
-            fileName: f.name,
+            fileName: normalizedName,
             size: formatSizeForUpload(f.size),
             progress: 0,
             status: 'Pending' as const,
@@ -423,10 +484,18 @@ function DocumentManagement(): React.ReactElement {
     e.target.value = '';
   };
 
+  const hasPendingFiles = pendingFiles.some(f => f.status === 'Pending' && f.file);
+  const hasFailedFiles = pendingFiles.some(f => f.status === 'Failed' && f.file);
+
   const startUpload = useCallback(() => {
     const pending = pendingFiles.filter((f) => (f.status === 'Pending' || f.status === 'Failed') && f.file);
     void runUploads(pending);
   }, [pendingFiles, runUploads]);
+
+  // BUG #31: Client-side pagination of filteredFiles
+  const totalFilteredCount = filteredFiles.length;
+  const totalPages = Math.ceil(totalFilteredCount / PAGE_SIZE);
+  const pagedFiles = filteredFiles.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const removePendingFile = (id: string) => setPendingFiles((prev) => prev.filter((f) => f.id !== id));
   const clearPendingFiles = () => setPendingFiles([]);
@@ -484,7 +553,7 @@ function DocumentManagement(): React.ReactElement {
           <p className="text-[11px] sm:text-sm font-medium text-slate-400 mb-2 max-w-sm px-4">AI will automatically OCR and tag your documents for semantic search.</p>
           <div className="flex flex-wrap items-center justify-center gap-1.5 mb-6 px-4 max-w-lg">
             <span className="text-[9px] font-black text-slate-400 mr-1 uppercase tracking-widest">Supported Formats:</span>
-            {['PDF', 'DOCX', 'XLSX', 'PPTX', 'TXT', 'CSV', 'JPG/PNG', 'ZIP'].map(ext => (
+            {['PDF', 'DOC/DOCX', 'PPT/PPTX', 'XLSX', 'CSV', 'TXT', 'JPG/PNG', 'ZIP', 'HTML'].map(ext => (
               <span key={ext} className="px-2 py-1 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[9px] font-bold uppercase tracking-wider rounded-md shadow-sm border border-slate-200 dark:border-slate-700">
                 {ext}
               </span>
@@ -548,10 +617,10 @@ function DocumentManagement(): React.ReactElement {
               <button
                 type="button"
                 onClick={startUpload}
-                disabled={uploading || !pendingFiles.some((f) => (f.status === 'Pending' || f.status === 'Failed') && f.file)}
+                disabled={uploading || (!hasPendingFiles && !hasFailedFiles)}
                 className="bg-[#240A6B] hover:bg-[#240A6B]/90 text-white font-bold py-2.5 px-6 rounded-xl text-sm transition-colors flex items-center gap-2 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {uploading ? 'Uploading...' : 'Retry failed'}
+                {uploading ? 'Uploading...' : (hasPendingFiles ? 'Start Upload' : 'Retry Failed')}
                 <span className="material-symbols-outlined text-sm">rocket_launch</span>
               </button>
             </div>
@@ -696,18 +765,23 @@ function DocumentManagement(): React.ReactElement {
                     </div>
                   </div>
 
-                  {/* Category Filter */}
+                  {/* Category Filter — all supported formats */}
                   <div className="space-y-3">
                     <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Asset Type</label>
                     <div className="grid grid-cols-2 gap-2">
-                      {['All', 'PDF', 'DOCX', 'Text', 'PPT/PPTX'].map(cat => {
+                      {([
+                        { key: 'All',      icon: 'all_inclusive' },
+                        { key: 'PDF',      icon: 'picture_as_pdf' },
+                        { key: 'DOC/DOCX', icon: 'description' },
+                        { key: 'TXT',      icon: 'article' },
+                        { key: 'PPT/PPTX', icon: 'slideshow' },
+                        { key: 'XLSX',     icon: 'table_chart' },
+                        { key: 'CSV',      icon: 'table_rows' },
+                        { key: 'ZIP',      icon: 'folder_zip' },
+                        { key: 'JPG/PNG',  icon: 'image' },
+                        { key: 'HTML',     icon: 'html' },
+                      ] as { key: string; icon: string }[]).map(({ key: cat, icon }) => {
                         const isSelected = filterCategory === cat;
-                        const icon = cat === 'All' ? 'all_inclusive' :
-                                     cat === 'PDF' ? 'picture_as_pdf' : 
-                                     cat === 'DOCX' ? 'description' : 
-                                     cat === 'Text' ? 'article' : 
-                                     cat === 'PPT/PPTX' ? 'slideshow' : 'feed';
-                                     
                         return (
                           <button
                             key={cat}
@@ -717,6 +791,8 @@ function DocumentManagement(): React.ReactElement {
                                 ? 'bg-indigo-50 border-indigo-200 text-[#240A6B] dark:bg-indigo-900/20 dark:border-indigo-800/50 dark:text-indigo-300 shadow-sm' 
                                 : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:border-slate-300 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-700'
                             }`}
+                            aria-pressed={isSelected}
+                            aria-label={`Filter by ${cat}`}
                           >
                             <span className="flex items-center gap-2">
                               <span className={`material-symbols-outlined text-[16px] ${isSelected ? 'opacity-100' : 'opacity-50'}`}>
@@ -743,7 +819,8 @@ function DocumentManagement(): React.ReactElement {
         {loading ? (
           <div className="p-8 text-center text-slate-500">Loading files...</div>
         ) : (
-          <div className="overflow-x-auto custom-scrollbar">
+          <>
+            <div className="overflow-x-auto custom-scrollbar">
             <table className="w-full text-left border-collapse min-w-[800px] sm:min-w-0">
               <thead>
                 <tr className="bg-slate-50/50 dark:bg-slate-900 border-b border-slate-50 dark:border-slate-800">
@@ -756,14 +833,14 @@ function DocumentManagement(): React.ReactElement {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
-                {filteredFiles.length === 0 ? (
+                {pagedFiles.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-4 sm:px-6 py-8 text-center text-slate-500">
                       {searchQuery ? 'No files match your search.' : 'No files yet. Upload from the area above.'}
                     </td>
                   </tr>
                 ) : (
-                  filteredFiles.map((doc) => {
+                  pagedFiles.map((doc) => {
                     const desc = getFileDescriptor(doc.fileName);
                     return (
                     <tr key={doc.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition-colors">
@@ -773,7 +850,13 @@ function DocumentManagement(): React.ReactElement {
                             <span className="material-symbols-outlined text-lg">{desc.icon}</span>
                           </div>
                           <div className="min-w-0">
-                            <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate max-w-[150px] sm:max-w-none block">{doc.fileName}</span>
+                            <span
+                              title={doc.fileName}
+                              className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate max-w-[140px] sm:max-w-[260px] block"
+                            >
+                              {/* BUG #33: Display name without extension; extension shown in Type column */}
+                              {doc.fileName.includes('.') ? doc.fileName.substring(0, doc.fileName.lastIndexOf('.')) : doc.fileName}
+                            </span>
                             <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">{desc.label}</span>
                           </div>
                         </div>
@@ -825,6 +908,7 @@ function DocumentManagement(): React.ReactElement {
                             </button>
                           )}
 
+
                           <button type="button" onClick={() => handleDeleteClick(doc.id)} disabled={deletingId === doc.id} className="p-1.5 sm:p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all disabled:opacity-50" aria-label="Delete file">
                             <span className="material-symbols-outlined text-[18px] sm:text-[20px]">delete</span>
                           </button>
@@ -837,6 +921,53 @@ function DocumentManagement(): React.ReactElement {
               </tbody>
             </table>
           </div>
+
+          {/* BUG #31: Pagination Controls */}
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {totalFilteredCount === 0 ? '0 files' : `Showing ${(currentPage - 1) * PAGE_SIZE + 1}–${Math.min(currentPage * PAGE_SIZE, totalFilteredCount)} of ${totalFilteredCount.toLocaleString()} files`}
+              </p>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setCurrentPage(1)}
+                  disabled={currentPage === 1}
+                  title="First page"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-[#240A6B] hover:bg-[#F2EFFB] disabled:opacity-30 disabled:cursor-not-allowed transition-all"
+                >
+                  <span className="material-symbols-outlined text-[18px]">first_page</span>
+                </button>
+                <button
+                  onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                  disabled={currentPage === 1}
+                  title="Previous page"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-[#240A6B] hover:bg-[#F2EFFB] disabled:opacity-30 disabled:cursor-not-allowed transition-all"
+                >
+                  <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+                </button>
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-300 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 rounded-lg">
+                  {currentPage} / {totalPages}
+                </span>
+                <button
+                  onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                  disabled={currentPage === totalPages}
+                  title="Next page"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-[#240A6B] hover:bg-[#F2EFFB] disabled:opacity-30 disabled:cursor-not-allowed transition-all"
+                >
+                  <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+                </button>
+                <button
+                  onClick={() => setCurrentPage(totalPages)}
+                  disabled={currentPage === totalPages}
+                  title="Last page"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-[#240A6B] hover:bg-[#F2EFFB] disabled:opacity-30 disabled:cursor-not-allowed transition-all"
+                >
+                  <span className="material-symbols-outlined text-[18px]">last_page</span>
+                </button>
+              </div>
+            </div>
+          )}
+          </>
         )}
       </div>
 
@@ -872,6 +1003,50 @@ function DocumentManagement(): React.ReactElement {
                   'Delete'
                 )}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* BUG #22: Document Preview Modal */}
+      {previewDoc && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/80 backdrop-blur-sm transition-opacity">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-5xl h-[85vh] shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden transform transition-all">
+            {/* Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="size-8 rounded-lg bg-[#F2EFFB] flex items-center justify-center text-[#240A6B] shrink-0">
+                  <span className="material-symbols-outlined text-lg">{previewDoc.isImage ? 'image' : 'description'}</span>
+                </div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">{previewDoc.fileName}</h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(null)}
+                  className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200 dark:hover:text-slate-200 dark:hover:bg-slate-800 transition-all"
+                  aria-label="Close preview"
+                >
+                  <span className="material-symbols-outlined">close</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Content Area */}
+            <div className="flex-1 overflow-auto bg-slate-100/50 dark:bg-slate-950 flex items-center justify-center p-4 sm:p-8">
+              {previewDoc.isImage ? (
+                <img
+                  src={previewDoc.url}
+                  alt={previewDoc.fileName}
+                  className="max-w-full max-h-full object-contain rounded shadow-sm"
+                />
+              ) : (
+                <iframe
+                  src={previewDoc.url}
+                  title={previewDoc.fileName}
+                  className="w-full h-full bg-white rounded shadow-sm border border-slate-200 dark:border-slate-800"
+                />
+              )}
             </div>
           </div>
         </div>

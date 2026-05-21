@@ -63,68 +63,25 @@ const REGISTRY: Record<string, FileTypeDescriptor> = {
   '.doc':  { category: 'document',     icon: 'description',    label: 'Word Doc',     colorClass: { bg: 'bg-blue-50 dark:bg-blue-900/20',   text: 'text-blue-600'   }, supportsIndexing: true  },
   '.docx': { category: 'document',     icon: 'description',    label: 'Word Doc',     colorClass: { bg: 'bg-blue-50 dark:bg-blue-900/20',   text: 'text-blue-600'   }, supportsIndexing: true  },
   '.txt':  { category: 'document',     icon: 'article',        label: 'Plain Text',   colorClass: { bg: 'bg-slate-50 dark:bg-slate-800',    text: 'text-slate-600'  }, supportsIndexing: true  },
-  '.md':   { category: 'document',     icon: 'article',        label: 'Markdown',     colorClass: { bg: 'bg-slate-50 dark:bg-slate-800',    text: 'text-slate-600'  }, supportsIndexing: true  },
-  '.rtf':  { category: 'document',     icon: 'description',    label: 'Rich Text',    colorClass: { bg: 'bg-blue-50 dark:bg-blue-900/20',   text: 'text-blue-600'   }, supportsIndexing: true  },
-  '.odt':  { category: 'document',     icon: 'description',    label: 'ODF Text',     colorClass: { bg: 'bg-blue-50 dark:bg-blue-900/20',   text: 'text-blue-600'   }, supportsIndexing: false },
 
   // Spreadsheets
-  '.xls':  { category: 'spreadsheet',  icon: 'table_chart',    label: 'Excel',        colorClass: { bg: 'bg-emerald-50 dark:bg-emerald-900/20', text: 'text-emerald-600' }, supportsIndexing: false },
   '.xlsx': { category: 'spreadsheet',  icon: 'table_chart',    label: 'Excel',        colorClass: { bg: 'bg-emerald-50 dark:bg-emerald-900/20', text: 'text-emerald-600' }, supportsIndexing: false },
   '.csv':  { category: 'spreadsheet',  icon: 'table_chart',    label: 'CSV',          colorClass: { bg: 'bg-emerald-50 dark:bg-emerald-900/20', text: 'text-emerald-600' }, supportsIndexing: true  },
-  '.ods':  { category: 'spreadsheet',  icon: 'table_chart',    label: 'ODF Sheet',    colorClass: { bg: 'bg-emerald-50 dark:bg-emerald-900/20', text: 'text-emerald-600' }, supportsIndexing: false },
 
   // Presentations
   '.ppt':  { category: 'presentation', icon: 'slideshow',      label: 'PowerPoint',   colorClass: { bg: 'bg-orange-50 dark:bg-orange-900/20', text: 'text-orange-600' }, supportsIndexing: false },
   '.pptx': { category: 'presentation', icon: 'slideshow',      label: 'PowerPoint',   colorClass: { bg: 'bg-orange-50 dark:bg-orange-900/20', text: 'text-orange-600' }, supportsIndexing: false },
-  '.odp':  { category: 'presentation', icon: 'slideshow',      label: 'ODF Pres.',    colorClass: { bg: 'bg-orange-50 dark:bg-orange-900/20', text: 'text-orange-600' }, supportsIndexing: false },
 
   // Images
   '.png':  { category: 'image',        icon: 'image',          label: 'PNG',          colorClass: { bg: 'bg-violet-50 dark:bg-violet-900/20', text: 'text-violet-600' }, supportsIndexing: false },
   '.jpg':  { category: 'image',        icon: 'image',          label: 'JPEG',         colorClass: { bg: 'bg-violet-50 dark:bg-violet-900/20', text: 'text-violet-600' }, supportsIndexing: false },
   '.jpeg': { category: 'image',        icon: 'image',          label: 'JPEG',         colorClass: { bg: 'bg-violet-50 dark:bg-violet-900/20', text: 'text-violet-600' }, supportsIndexing: false },
-  '.gif':  { category: 'image',        icon: 'gif_box',        label: 'GIF',          colorClass: { bg: 'bg-violet-50 dark:bg-violet-900/20', text: 'text-violet-600' }, supportsIndexing: false },
-  '.bmp':  { category: 'image',        icon: 'image',          label: 'BMP',          colorClass: { bg: 'bg-violet-50 dark:bg-violet-900/20', text: 'text-violet-600' }, supportsIndexing: false },
-  '.tiff': { category: 'image',        icon: 'image',          label: 'TIFF',         colorClass: { bg: 'bg-violet-50 dark:bg-violet-900/20', text: 'text-violet-600' }, supportsIndexing: false },
-  '.tif':  { category: 'image',        icon: 'image',          label: 'TIFF',         colorClass: { bg: 'bg-violet-50 dark:bg-violet-900/20', text: 'text-violet-600' }, supportsIndexing: false },
-  '.svg':  { category: 'image',        icon: 'draw',           label: 'SVG',          colorClass: { bg: 'bg-violet-50 dark:bg-violet-900/20', text: 'text-violet-600' }, supportsIndexing: false },
-  '.webp': { category: 'image',        icon: 'image',          label: 'WebP',         colorClass: { bg: 'bg-violet-50 dark:bg-violet-900/20', text: 'text-violet-600' }, supportsIndexing: false },
 
   // Archives
   '.zip':  { category: 'archive',      icon: 'folder_zip',     label: 'ZIP',          colorClass: { bg: 'bg-amber-50 dark:bg-amber-900/20',  text: 'text-amber-600'  }, supportsIndexing: false },
-  '.rar':  { category: 'archive',      icon: 'folder_zip',     label: 'RAR',          colorClass: { bg: 'bg-amber-50 dark:bg-amber-900/20',  text: 'text-amber-600'  }, supportsIndexing: false },
-  '.7z':   { category: 'archive',      icon: 'folder_zip',     label: '7-Zip',        colorClass: { bg: 'bg-amber-50 dark:bg-amber-900/20',  text: 'text-amber-600'  }, supportsIndexing: false },
-  '.tar':  { category: 'archive',      icon: 'folder_zip',     label: 'TAR',          colorClass: { bg: 'bg-amber-50 dark:bg-amber-900/20',  text: 'text-amber-600'  }, supportsIndexing: false },
-  '.gz':   { category: 'archive',      icon: 'folder_zip',     label: 'GZip',         colorClass: { bg: 'bg-amber-50 dark:bg-amber-900/20',  text: 'text-amber-600'  }, supportsIndexing: false },
 
   // Code / Data
-  '.json': { category: 'code',         icon: 'data_object',    label: 'JSON',         colorClass: { bg: 'bg-cyan-50 dark:bg-cyan-900/20',    text: 'text-cyan-600'   }, supportsIndexing: true  },
-  '.xml':  { category: 'code',         icon: 'code',           label: 'XML',          colorClass: { bg: 'bg-cyan-50 dark:bg-cyan-900/20',    text: 'text-cyan-600'   }, supportsIndexing: true  },
-  '.yaml': { category: 'code',         icon: 'code',           label: 'YAML',         colorClass: { bg: 'bg-cyan-50 dark:bg-cyan-900/20',    text: 'text-cyan-600'   }, supportsIndexing: true  },
-  '.yml':  { category: 'code',         icon: 'code',           label: 'YAML',         colorClass: { bg: 'bg-cyan-50 dark:bg-cyan-900/20',    text: 'text-cyan-600'   }, supportsIndexing: true  },
-  '.js':   { category: 'code',         icon: 'javascript',     label: 'JavaScript',   colorClass: { bg: 'bg-yellow-50 dark:bg-yellow-900/20',text: 'text-yellow-600' }, supportsIndexing: true  },
-  '.ts':   { category: 'code',         icon: 'code',           label: 'TypeScript',   colorClass: { bg: 'bg-blue-50 dark:bg-blue-900/20',    text: 'text-blue-600'   }, supportsIndexing: true  },
-  '.jsx':  { category: 'code',         icon: 'javascript',     label: 'JSX',          colorClass: { bg: 'bg-yellow-50 dark:bg-yellow-900/20',text: 'text-yellow-600' }, supportsIndexing: true  },
-  '.tsx':  { category: 'code',         icon: 'code',           label: 'TSX',          colorClass: { bg: 'bg-blue-50 dark:bg-blue-900/20',    text: 'text-blue-600'   }, supportsIndexing: true  },
-  '.py':   { category: 'code',         icon: 'code',           label: 'Python',       colorClass: { bg: 'bg-blue-50 dark:bg-blue-900/20',    text: 'text-blue-600'   }, supportsIndexing: true  },
-  '.java': { category: 'code',         icon: 'code',           label: 'Java',         colorClass: { bg: 'bg-orange-50 dark:bg-orange-900/20',text: 'text-orange-600' }, supportsIndexing: true  },
-  '.cs':   { category: 'code',         icon: 'code',           label: 'C#',           colorClass: { bg: 'bg-purple-50 dark:bg-purple-900/20',text: 'text-purple-600' }, supportsIndexing: true  },
-  '.cpp':  { category: 'code',         icon: 'code',           label: 'C++',          colorClass: { bg: 'bg-cyan-50 dark:bg-cyan-900/20',    text: 'text-cyan-600'   }, supportsIndexing: true  },
-  '.c':    { category: 'code',         icon: 'code',           label: 'C',            colorClass: { bg: 'bg-cyan-50 dark:bg-cyan-900/20',    text: 'text-cyan-600'   }, supportsIndexing: true  },
-  '.go':   { category: 'code',         icon: 'code',           label: 'Go',           colorClass: { bg: 'bg-cyan-50 dark:bg-cyan-900/20',    text: 'text-cyan-600'   }, supportsIndexing: true  },
-  '.rs':   { category: 'code',         icon: 'code',           label: 'Rust',         colorClass: { bg: 'bg-orange-50 dark:bg-orange-900/20',text: 'text-orange-600' }, supportsIndexing: true  },
-  '.php':  { category: 'code',         icon: 'code',           label: 'PHP',          colorClass: { bg: 'bg-purple-50 dark:bg-purple-900/20',text: 'text-purple-600' }, supportsIndexing: true  },
   '.html': { category: 'code',         icon: 'html',           label: 'HTML',         colorClass: { bg: 'bg-orange-50 dark:bg-orange-900/20',text: 'text-orange-600' }, supportsIndexing: true  },
-  '.css':  { category: 'code',         icon: 'css',            label: 'CSS',          colorClass: { bg: 'bg-blue-50 dark:bg-blue-900/20',    text: 'text-blue-600'   }, supportsIndexing: true  },
-  '.sql':  { category: 'code',         icon: 'storage',        label: 'SQL',          colorClass: { bg: 'bg-slate-50 dark:bg-slate-800',     text: 'text-slate-600'  }, supportsIndexing: true  },
-
-  // Audio
-  '.mp3':  { category: 'audio',        icon: 'audio_file',     label: 'MP3',          colorClass: { bg: 'bg-pink-50 dark:bg-pink-900/20',    text: 'text-pink-600'   }, supportsIndexing: false },
-  '.wav':  { category: 'audio',        icon: 'audio_file',     label: 'WAV',          colorClass: { bg: 'bg-pink-50 dark:bg-pink-900/20',    text: 'text-pink-600'   }, supportsIndexing: false },
-
-  // Video
-  '.mp4':  { category: 'video',        icon: 'video_file',     label: 'MP4',          colorClass: { bg: 'bg-rose-50 dark:bg-rose-900/20',    text: 'text-rose-600'   }, supportsIndexing: false },
-  '.mov':  { category: 'video',        icon: 'video_file',     label: 'MOV',          colorClass: { bg: 'bg-rose-50 dark:bg-rose-900/20',    text: 'text-rose-600'   }, supportsIndexing: false },
-  '.avi':  { category: 'video',        icon: 'video_file',     label: 'AVI',          colorClass: { bg: 'bg-rose-50 dark:bg-rose-900/20',    text: 'text-rose-600'   }, supportsIndexing: false },
 };
 
 // ---------------------------------------------------------------------------
@@ -182,7 +139,7 @@ export function isBlockedExtension(fileName: string): boolean {
 
 /**
  * Returns true when a file is acceptable for upload:
- *  - Not in BLOCKED_EXTENSIONS
+ *  - Must be explicitly defined in REGISTRY
  *  - Not an empty filename
  *  - Has a safe name after sanitisation
  */
@@ -190,7 +147,9 @@ export function isUploadAllowed(fileName: string): boolean {
   if (!fileName || fileName.trim().length === 0) return false;
   const sanitised = sanitiseFileName(fileName);
   if (!sanitised) return false;
-  return !isBlockedExtension(sanitised);
+  
+  const ext = normaliseExtension(sanitised);
+  return ext in REGISTRY;
 }
 
 /** Derive a stable file fingerprint key for deduplication. */

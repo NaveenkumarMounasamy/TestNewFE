@@ -33,6 +33,13 @@ function DashboardPage(): React.ReactElement {
   const [sourceFilter, setSourceFilter] = useState("All Results");
   const [sortOrder, setSortOrder] = useState("Highest Score");
 
+  // Timezone-aware today string — prevents UTC vs local day mismatch (e.g. IST UTC+5:30)
+  const localToday = React.useMemo(() => {
+    const now = new Date();
+    const offset = now.getTimezoneOffset() * 60000;
+    return new Date(now.getTime() - offset).toISOString().split('T')[0];
+  }, []);
+
   const fetchDashboard = useCallback(async (fromDate: string, toDate: string) => {
     setLoading(true);
     setLoadError(null);
@@ -216,6 +223,8 @@ function DashboardPage(): React.ReactElement {
       <div className="mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white">
+            AthenIQ
+            <span className="text-slate-400 font-light mx-2">–</span>
             Accuracy Insights
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 font-medium">
@@ -226,26 +235,37 @@ function DashboardPage(): React.ReactElement {
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
             <input
+              id="dashboard-from-date"
               type="date"
               value={from}
-              max={new Date().toISOString().split("T")[0]}
+              max={localToday}
               onChange={(e) => {
-                const newFrom = e.target.value;
+                let newFrom = e.target.value;
+                if (!newFrom) {
+                  newFrom = getDefaultDates().from;
+                }
                 setFrom(newFrom);
                 if (newFrom && to && newFrom > to) {
                   setTo(newFrom);
                 }
               }}
-              className="text-sm font-bold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 shadow-sm focus:outline-none focus:ring-2 focus:ring-[#240A6B] dark:focus:ring-indigo-500 cursor-pointer [&::-webkit-clear-button]:hidden [&::-webkit-inner-spin-button]:hidden"
+              className="text-sm font-bold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 shadow-sm focus:outline-none focus:ring-2 focus:ring-[#240A6B] dark:focus:ring-indigo-500 cursor-pointer [&::-webkit-clear-button]:hidden [&::-webkit-inner-spin-button]:hidden [&::-webkit-calendar-picker-indicator]:opacity-70 [&::-webkit-datetime-edit-fields-wrapper]:p-0"
             />
             <span className="text-slate-400 font-black text-sm">→</span>
             <input
+              id="dashboard-to-date"
               type="date"
               value={to}
               min={from}
-              max={new Date().toISOString().split("T")[0]}
-              onChange={(e) => setTo(e.target.value)}
-              className="text-sm font-bold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 shadow-sm focus:outline-none focus:ring-2 focus:ring-[#240A6B] dark:focus:ring-indigo-500 cursor-pointer disabled:opacity-50 [&::-webkit-clear-button]:hidden [&::-webkit-inner-spin-button]:hidden"
+              max={localToday}
+              onChange={(e) => {
+                let newTo = e.target.value;
+                if (!newTo) {
+                  newTo = getDefaultDates().to;
+                }
+                setTo(newTo);
+              }}
+              className="text-sm font-bold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 shadow-sm focus:outline-none focus:ring-2 focus:ring-[#240A6B] dark:focus:ring-indigo-500 cursor-pointer disabled:opacity-50 [&::-webkit-clear-button]:hidden [&::-webkit-inner-spin-button]:hidden [&::-webkit-calendar-picker-indicator]:opacity-70 [&::-webkit-datetime-edit-fields-wrapper]:p-0"
             />
           </div>
 

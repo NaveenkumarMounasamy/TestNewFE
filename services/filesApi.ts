@@ -81,6 +81,16 @@ export async function syncAll(): Promise<{ message: string; queued: number }> {
 }
 
 /**
+ * GET /api/Files/{id}/download — returns the SAS URL and fileName WITHOUT triggering download.
+ * Use this for preview modals (iframe/img). The caller is responsible for opening/displaying.
+ */
+export async function getFileDownloadUrl(id: string): Promise<{ url: string; fileName: string }> {
+  return apiGet<{ url: string; fileName: string }>(
+    `/api/Files/${encodeURIComponent(id)}/download`
+  );
+}
+
+/**
  * GET /api/Files/{id}/download — fetches a short-lived SAS URL via the Vite proxy,
  * then triggers a plain browser navigation (no CORS restriction) to download the file.
  */

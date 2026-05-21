@@ -20,6 +20,25 @@ function formatWhen(iso: string): string {
   }
 }
 
+const TRIGGER_REASONS: Record<string, string> = {
+  '0': 'High Confidence',
+  '1': 'Moderate Confidence',
+  '2': 'Low Intent Confidence',
+  '3': 'High Ambiguity',
+  '4': 'Multiple Valid Intents',
+  '5': 'Conflicting Sources',
+  '6': 'High Risk Low Confidence',
+  '7': 'No Approved Source',
+  '8': 'Sensitive Topic',
+  '9': 'Domain Threshold Breached',
+  '10': 'Outdated Content'
+};
+
+function formatTriggerReason(reason: number | string): string {
+  const key = String(reason);
+  return TRIGGER_REASONS[key] || key;
+}
+
 // ── Components ─────────────────────────────────────────────────────────────
 
 function HitlReviewDrawer({ review, onClose }: { review: HitlReviewDto; onClose: () => void }) {
@@ -60,7 +79,7 @@ function HitlReviewDrawer({ review, onClose }: { review: HitlReviewDto; onClose:
               <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500 font-medium">
                 <span className="uppercase tracking-widest">{review.id.split('-')[0]}</span>
                 <span className="size-1 rounded-full bg-slate-300"></span>
-                <span>Trigger: {String(review.triggerReason)}</span>
+                <span>Trigger: {formatTriggerReason(review.triggerReason)}</span>
                 {review.slaBreached && (
                   <>
                     <span className="size-1 rounded-full bg-red-400"></span>
@@ -121,9 +140,9 @@ function HitlReviewDrawer({ review, onClose }: { review: HitlReviewDto; onClose:
               <span className="material-symbols-outlined text-emerald-600 text-[18px]">hub</span>
               Semantic Intelligence Evaluation
             </h3>
-            <div className="text-xs text-slate-600 dark:text-slate-400 font-mono bg-slate-50 dark:bg-slate-900 p-4 rounded-lg border border-slate-100 dark:border-slate-800 overflow-x-auto">
+            <pre className="text-xs text-slate-600 dark:text-slate-400 font-mono bg-slate-50 dark:bg-slate-900 p-4 rounded-lg border border-slate-100 dark:border-slate-800 overflow-x-auto whitespace-pre-wrap break-words">
               {review.confidenceSnapshotJson ? JSON.stringify(confidenceData, null, 2) : 'No confidence snapshot available.'}
-            </div>
+            </pre>
           </div>
 
           {/* Admin Override Action */}
@@ -353,7 +372,7 @@ function OperationsPage(): React.ReactElement {
                   <div className="flex items-center gap-6 shrink-0 border-t sm:border-t-0 sm:border-l border-slate-100 dark:border-slate-800 pt-4 sm:pt-0 sm:pl-6">
                     <div className="flex flex-col items-end gap-1">
                       <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Trigger</span>
-                      <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{r.triggerReason}</span>
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-300 text-right">{formatTriggerReason(r.triggerReason)}</span>
                     </div>
                     <button className="size-8 rounded-full bg-slate-50 dark:bg-slate-800 flex items-center justify-center text-slate-400 group-hover:bg-indigo-50 group-hover:text-indigo-600 transition-colors">
                       <span className="material-symbols-outlined text-[18px]">chevron_right</span>

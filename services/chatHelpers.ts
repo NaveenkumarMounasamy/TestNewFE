@@ -1,10 +1,19 @@
 import type { ChatHistoryItem, ChatSessionItem } from '../types/api';
 import type { Message } from '../types';
 
+/** Helper to ensure backend ISO strings without offsets are explicitly treated as UTC */
+function parseAsUtc(iso: string): Date {
+  // If the string lacks 'Z' and has no explicit timezone offset, force UTC parsing
+  if (!iso.endsWith('Z') && !iso.match(/[-+]\d{2}:\d{2}$/) && iso.includes('T')) {
+    return new Date(iso + 'Z');
+  }
+  return new Date(iso);
+}
+
 /** Format ISO timestamp to short time for display */
 export function formatMessageTime(iso: string): string {
   try {
-    const d = new Date(iso);
+    const d = parseAsUtc(iso);
     if (Number.isNaN(d.getTime())) return iso;
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   } catch {
@@ -15,7 +24,7 @@ export function formatMessageTime(iso: string): string {
 /** Format ISO to relative or short date for session list */
 export function formatSessionTime(iso: string): string {
   try {
-    const d = new Date(iso);
+    const d = parseAsUtc(iso);
     if (Number.isNaN(d.getTime())) return iso;
     const now = new Date();
     const diffMs = now.getTime() - d.getTime();
@@ -56,9 +65,11 @@ export function historyItemToMessage(item: HistoryTurnItem): Message[] {
         timestamp: formatMessageTime(item.timestamp),
         references: item.references?.length
           ? item.references.map((r) => ({
+              fileId: r.documentId ?? null,
               fileName: r.fileName,
               excerpt: r.excerpt,
               downloadUrl: r.downloadUrl ?? null,
+              relevanceScore: r.relevanceScore ?? null,
             }))
           : undefined,
       });
@@ -77,9 +88,11 @@ export function historyItemToMessage(item: HistoryTurnItem): Message[] {
         timestamp: formatMessageTime(item.timestamp),
         references: item.references?.length
           ? item.references.map((r) => ({
+              fileId: r.documentId ?? null,
               fileName: r.fileName,
               excerpt: r.excerpt,
               downloadUrl: r.downloadUrl ?? null,
+              relevanceScore: r.relevanceScore ?? null,
             }))
           : undefined,
         pipeline: (item.decisionType != null || item.hitlTriggered || item.isHitlPending || item.overallConfidence != null)

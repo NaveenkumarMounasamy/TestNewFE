@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { sendMessage as apiSendMessage, getChatHistory, getSessions, submitFeedback } from '../services/chatApi';
+import { downloadFile } from '../services/filesApi';
 import {
   historyItemToMessage,
   sessionItemToDisplay,
@@ -62,6 +63,8 @@ function ChatPage(): React.ReactElement {
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null); // State for the selected message ID
   const [selectedPrompt, setSelectedPrompt] = useState<string | null>(null); // State for the selected prompt
   const [chatStarted, setChatStarted] = useState(false);
+  // Track which source-document references are being downloaded (key = `${msgId}:${refIdx}`)
+  const [downloadingRef, setDownloadingRef] = useState<Set<string>>(new Set());
 
   const handlePromptClick = (prompt: string) => {
     setSelectedPrompt(prompt); // Set the selected prompt
@@ -194,7 +197,7 @@ function ChatPage(): React.ReactElement {
       id: `msg-${Date.now()}-user`,
       role: 'user',
       content: text,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      timestamp: formatMessageTime(new Date().toISOString()),
     };
   
     setMessages((prev) => [...prev, userMessage]);
@@ -219,7 +222,7 @@ function ChatPage(): React.ReactElement {
         id: `local-${Date.now()}`,
         role: 'ai',
         content: localResponse,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        timestamp: formatMessageTime(new Date().toISOString()),
       };
   
       setMessages((prev) => [...prev, aiMessage]);
@@ -239,7 +242,8 @@ try {
   });
 
   setSessionId(res.sessionId);
-  if (!activeSessionId && res.sessionName) {
+  // BUG #28: Always update session name when API provides one (not just on first message)
+  if (res.sessionName) {
     setSessionName(res.sessionName);
   }
 
@@ -249,9 +253,11 @@ try {
     content: res.response,
     timestamp: formatMessageTime(res.timestamp),
     references: res.references?.map((r) => ({
+      fileId: r.documentId ?? null,
       fileName: r.fileName,
       excerpt: r.excerpt,
       downloadUrl: r.downloadUrl,
+      relevanceScore: r.relevanceScore ?? null,
     })),
     pipeline: buildPipelineFromResponse(res),
   };
@@ -280,6 +286,51 @@ try {
 
     }
   };
+
+  /**
+   * Authenticated source-document download handler (BUG #13)
+   *
+   * Priority:
+   *  1. Use direct SAS URL (downloadUrl) — no auth needed, opened in new tab
+   *  2. Fall back to /api/Files/{id}/download — fully authenticated
+   *  3. Show error toast if neither is available
+   */
+  const handleSourceDownload = useCallback(async (
+    refKey: string,
+    fileName: string,
+    downloadUrl: string | null | undefined,
+    fileId: string | null | undefined,
+  ) => {
+    if (downloadingRef.has(refKey)) return; // prevent double-click
+
+    // Strategy 1 — valid external SAS URL (no auth needed, no route interference)
+    if (downloadUrl && downloadUrl.startsWith('http')) {
+      window.open(downloadUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    // Strategy 2 — authenticated download via /api/Files/{id}/download
+    if (fileId) {
+      setDownloadingRef(prev => new Set(prev).add(refKey));
+      try {
+        await downloadFile(fileId, fileName);
+      } catch {
+        setToast('Download failed. Please check your session and try again.');
+        setTimeout(() => setToast(null), 3000);
+      } finally {
+        setDownloadingRef(prev => {
+          const next = new Set(prev);
+          next.delete(refKey);
+          return next;
+        });
+      }
+      return;
+    }
+
+    // Strategy 3 — no URL or ID available
+    setToast('Source document is not available for download.');
+    setTimeout(() => setToast(null), 3000);
+  }, [downloadingRef]);
 
   const handleFeedback = async (messageId: string, rating: 0 | 1) => {
     if (feedbackSubmitted.has(messageId)) return;
@@ -325,7 +376,13 @@ try {
           ) : (
             <div className="space-y-1">
               {sessions.map((s) => (
-                <button key={s.id} type="button" onClick={() => handleSelectSession(s)} className={`w-full text-left p-3 rounded-lg transition-all ${sessionId === s.id ? 'bg-[#F2EFFB] border border-slate-100' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'}`}>
+                <button
+                  key={s.id}
+                  type="button"
+                  title={s.name}
+                  onClick={() => handleSelectSession(s)}
+                  className={`w-full text-left p-3 rounded-lg transition-all ${sessionId === s.id ? 'bg-[#F2EFFB] border border-slate-100' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'}`}
+                >
                   <p className={`text-sm font-bold truncate ${sessionId === s.id ? 'text-[#240A6B]' : 'text-slate-700 dark:text-slate-300'}`}>{s.name}</p>
                   <p className="text-[10px] font-bold text-slate-400 uppercase mt-0.5">{s.lastActive} • {s.messageCount} messages</p>
                 </button>
@@ -389,7 +446,16 @@ try {
                 </div>
                 <div className={`max-w-[95%] sm:max-w-[85%] rounded-2xl p-3 sm:p-4 ${msg.role === 'user' ? 'bg-[#240A6B] text-white rounded-tr-none shadow-lg' : 'bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-tl-none shadow-sm'}`}>
                   <div className="leading-[1.5] text-[13px] sm:text-[14px] whitespace-pre-wrap font-medium">
-                    {msg.content.split('\n').map((line, i) => (
+                    {/* BUG #27: Strip inline file citation patterns (e.g. "(Source: file.pdf)") from AI response */}
+                    {(() => {
+                      const raw = msg.role === 'ai'
+                        ? msg.content
+                            .replace(/\(Source:\s*[^)]+\.(?:pdf|docx?|xlsx?|pptx?|csv|txt|zip|jpe?g|png|html?)\s*[^)]*\)/gi, '')
+                            .replace(/\[(?:Doc|Ref|Source):\s*[^\]]+\.(?:pdf|docx?|xlsx?|pptx?|csv|txt|zip|jpe?g|png|html?)\]/gi, '')
+                            .replace(/  +/g, ' ')
+                            .trim()
+                        : msg.content;
+                      return raw.split('\n').map((line, i) => (
                       <React.Fragment key={i}>
                         {line.startsWith('•') ? (
                           <div className="pl-2 mb-0.5">{line}</div>
@@ -399,29 +465,54 @@ try {
                           </p>
                         )}
                       </React.Fragment>
-                    ))}
+                      ));
+                    })()}
                   </div>
-                  {msg.references && msg.references.length > 0 && (
-                    <div className="mt-2 pt-2 border-t border-slate-200 dark:border-slate-600">
-                      <p className="text-[10px] font-bold text-slate-400 uppercase mb-1.5">Sources</p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {msg.references.map((ref, i) => (
-                          <a
-                            key={i}
-                            href={ref.downloadUrl ?? '#'}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={!ref.downloadUrl ? (e: React.MouseEvent<HTMLAnchorElement>) => e.preventDefault() : undefined}
-                            title={ref.excerpt ?? ref.fileName}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-[#F2EFFB] hover:border-[#240A6B] hover:text-[#240A6B] transition-colors cursor-pointer"
-                          >
-                            <span className="material-symbols-outlined text-[12px]">download</span>
-                            {ref.fileName}
-                          </a>
-                        ))}
+                  {msg.references && msg.references.length > 0 && (() => {
+                    // BUG #25: Filter citations by relevance score — hide refs below 35% confidence
+                    const MIN_SCORE = 0.35;
+                    const visibleRefs = msg.references.filter(
+                      ref => ref.relevanceScore == null || ref.relevanceScore >= MIN_SCORE
+                    );
+                    if (visibleRefs.length === 0) return null;
+                    return (
+                      <div className="mt-2 pt-2 border-t border-slate-200 dark:border-slate-600">
+                        <p className="text-[10px] font-bold text-slate-400 uppercase mb-1.5">Sources</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {visibleRefs.map((ref, i) => {
+                          const refKey = `${msg.id}:${i}`;
+                          const isDownloading = downloadingRef.has(refKey);
+                          const hasLink = Boolean(ref.downloadUrl || ref.fileId);
+                          return (
+                            <button
+                              key={i}
+                              type="button"
+                              disabled={isDownloading || !hasLink}
+                              onClick={() => handleSourceDownload(
+                                refKey,
+                                ref.fileName,
+                                ref.downloadUrl,
+                                ref.fileId,
+                              )}
+                              title={ref.excerpt ?? ref.fileName}
+                              aria-label={`Download source: ${ref.fileName}`}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-colors ${
+                                hasLink
+                                  ? 'border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-[#F2EFFB] hover:border-[#240A6B] hover:text-[#240A6B] cursor-pointer'
+                                  : 'border-slate-100 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-60'
+                              } disabled:opacity-50`}
+                            >
+                              <span className={`material-symbols-outlined text-[12px] ${isDownloading ? 'animate-spin' : ''}`}>
+                                {isDownloading ? 'progress_activity' : hasLink ? 'download' : 'link_off'}
+                              </span>
+                              {ref.fileName}
+                            </button>
+                          );
+                        })}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
                   {msg.pipeline && msg.role === 'ai' && (
                     <div
                       className={`mt-3 pt-3 border-t space-y-2 rounded-lg px-3 py-2 ${
@@ -602,12 +693,13 @@ try {
           <div className="max-w-4xl mx-auto bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden focus-within:ring-2 focus-within:ring-primary/10 transition-all">
             <div className="flex items-center px-3 sm:px-4 py-3 sm:py-4 gap-2 sm:gap-4">
               <textarea
-                className="flex-1 bg-transparent border-none focus:ring-0 text-sm font-semibold placeholder:text-slate-400 resize-none py-1 custom-scrollbar min-h-[24px] max-h-32"
-                placeholder="Ask AthenIQ..."
+                className="flex-1 bg-transparent border-none focus:ring-0 text-sm font-semibold placeholder:text-slate-400 resize-none py-1 custom-scrollbar min-h-[24px] max-h-32 disabled:opacity-50 disabled:cursor-not-allowed"
+                placeholder={isTyping ? "AthenIQ is thinking..." : "Ask AthenIQ..."}
                 rows={1}
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
+                disabled={isTyping}
               />
               <button type="button" onClick={handleSend} disabled={!inputValue.trim() || isTyping} className="bg-[#240A6B] text-white size-9 sm:size-10 rounded-xl flex items-center justify-center hover:bg-primary/90 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-primary/20 shrink-0" aria-label="Send message">
                 <span className="material-symbols-outlined text-[18px] sm:text-[20px]">send</span>
@@ -621,7 +713,7 @@ try {
               <span className="text-[9px] font-bold text-slate-300 hidden sm:inline">Press <strong className="text-slate-400">Enter</strong> to send</span>
             </div>
           </div>
-          <p className="text-[8px] sm:text-[10px] font-black text-slate-300 text-center mt-3 uppercase tracking-[0.15em] sm:tracking-[0.2em] px-4">Confidential Session • Protected by Corporate Policy</p>
+          <p className="text-[8px] sm:text-[10px] font-bold text-slate-500 dark:text-slate-400 text-center mt-3 uppercase tracking-[0.15em] sm:tracking-[0.2em] px-4">Confidential Session • Protected by Corporate Policy</p>
         </div>
       </div>
 

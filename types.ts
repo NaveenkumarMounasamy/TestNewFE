@@ -24,9 +24,13 @@ export interface ChatSession {
 
 /** Citation from RAG (DocumentReferenceDto) */
 export interface MessageReference {
+  /** Unique document ID (for authenticated download fallback) */
+  fileId?: string | null;
   fileName: string;
   excerpt: string;
   downloadUrl?: string | null;
+  /** RAG relevance/similarity score (0–1). Used to filter low-confidence citations. */
+  relevanceScore?: number | null;
 }
 
 export interface ChatPipelineMeta {
