@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { sendMessage as apiSendMessage, getChatHistory, getSessions, submitFeedback } from '../services/chatApi';
+import { sendMessage as apiSendMessage, getChatHistory, getSessions, submitFeedback, deleteSession } from '../services/chatApi';
 import { downloadFile } from '../services/filesApi';
 import {
   historyItemToMessage,
@@ -57,6 +57,40 @@ function ChatPage(): React.ReactElement {
   const [toast, setToast] = useState<string | null>(null);
   const [newSessionLoading, setNewSessionLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [deleteModalSession, setDeleteModalSession] = useState<SessionDisplay | null>(null);
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    setInputValue(e.target.value);
+    if (inputRef.current) {
+      inputRef.current.style.height = 'auto';
+      inputRef.current.style.height = `${inputRef.current.scrollHeight}px`;
+    }
+  };
+  const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
+
+  const confirmDeleteSession = async () => {
+    if (!deleteModalSession) return;
+    setDeletingSessionId(deleteModalSession.id);
+    try {
+      await deleteSession(deleteModalSession.id);
+      setSessions(prev => prev.filter(s => s.id !== deleteModalSession.id));
+      if (sessionId === deleteModalSession.id) {
+        setSessionId(null);
+        setSessionName('New Session');
+        setMessages([]);
+      }
+      setToast('Session deleted successfully');
+      setTimeout(() => setToast(null), 3000);
+      setDeleteModalSession(null);
+    } catch (err) {
+      console.error('Failed to delete session', err);
+      setToast('Failed to delete session');
+      setTimeout(() => setToast(null), 3000);
+    } finally {
+      setDeletingSessionId(null);
+    }
+  };
 
   const [isPopupOpen, setIsPopupOpen] = useState(false); // State for popup visibility
   const [feedbackReason, setFeedbackReason] = useState(''); // State for feedback reason
@@ -202,6 +236,9 @@ function ChatPage(): React.ReactElement {
   
     setMessages((prev) => [...prev, userMessage]);
     setInputValue('');
+    if (inputRef.current) {
+      inputRef.current.style.height = 'auto';
+    }
     setIsTyping(true);
   
     // ✅ STEP 1: Check if message exists in local constants
@@ -376,16 +413,29 @@ try {
           ) : (
             <div className="space-y-1">
               {sessions.map((s) => (
-                <button
+                <div
                   key={s.id}
-                  type="button"
-                  title={s.name}
+                  className={`group relative w-full text-left p-3 rounded-lg transition-all flex items-center justify-between cursor-pointer ${sessionId === s.id ? 'bg-[#F2EFFB] border border-slate-100' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'}`}
                   onClick={() => handleSelectSession(s)}
-                  className={`w-full text-left p-3 rounded-lg transition-all ${sessionId === s.id ? 'bg-[#F2EFFB] border border-slate-100' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'}`}
                 >
-                  <p className={`text-sm font-bold truncate ${sessionId === s.id ? 'text-[#240A6B]' : 'text-slate-700 dark:text-slate-300'}`}>{s.name}</p>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase mt-0.5">{s.lastActive} • {s.messageCount} messages</p>
-                </button>
+                  <div className="flex-1 min-w-0 pr-2">
+                    <p className={`text-sm font-bold truncate ${sessionId === s.id ? 'text-[#240A6B]' : 'text-slate-700 dark:text-slate-300'}`}>{s.name}</p>
+                    <p className="text-[10px] font-bold text-slate-400 uppercase mt-0.5">{s.lastActive} • {s.messageCount} messages</p>
+                  </div>
+                  <button
+                    type="button"
+                    title="Delete Session"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDeleteModalSession(s);
+                    }}
+                    disabled={deletingSessionId === s.id}
+                    className="opacity-0 group-hover:opacity-100 p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all disabled:opacity-50 shrink-0"
+                    aria-label="Delete Session"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">delete</span>
+                  </button>
+                </div>
               ))}
             </div>
           )}
@@ -422,10 +472,10 @@ try {
           </div>
         </div>
 
-        <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10 custom-scrollbar">
-          <div className="max-w-5xl mx-auto space-y-4 sm:space-y-6">
+        <div ref={scrollRef} className={`flex-1 min-h-0 px-4 sm:px-8 py-6 sm:py-10 custom-scrollbar ${(messages.length > 0 || isTyping) ? 'overflow-y-auto' : 'overflow-hidden flex flex-col justify-center'}`}>
+          <div className="max-w-5xl mx-auto space-y-4 sm:space-y-6 w-full">
             {messages.length === 0 && !isTyping && (
-              <div className="flex flex-col items-center justify-center py-16 text-center">
+              <div className="flex flex-col items-center justify-center text-center">
                 <p className="text-slate-500 dark:text-slate-400 font-medium">
                   {sessions.length === 0 ? 'No sessions yet.' : 'Start a new chat.'}
                 </p>
@@ -693,11 +743,12 @@ try {
           <div className="max-w-4xl mx-auto bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden focus-within:ring-2 focus-within:ring-primary/10 transition-all">
             <div className="flex items-center px-3 sm:px-4 py-3 sm:py-4 gap-2 sm:gap-4">
               <textarea
+                ref={inputRef}
                 className="flex-1 bg-transparent border-none focus:ring-0 text-sm font-semibold placeholder:text-slate-400 resize-none py-1 custom-scrollbar min-h-[24px] max-h-32 disabled:opacity-50 disabled:cursor-not-allowed"
                 placeholder={isTyping ? "AthenIQ is thinking..." : "Ask AthenIQ..."}
                 rows={1}
                 value={inputValue}
-                onChange={(e) => setInputValue(e.target.value)}
+                onChange={handleInputChange}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
                 disabled={isTyping}
               />
@@ -754,6 +805,47 @@ try {
           </div>
         </div>
       )}
+      {deleteModalSession && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border border-slate-200 dark:border-slate-800 animate-in zoom-in-95 duration-200">
+            <div className="p-6 sm:p-8 text-center">
+              <div className="size-12 sm:size-16 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mx-auto mb-4 sm:mb-6">
+                <span className="material-symbols-outlined text-red-500 text-2xl sm:text-3xl">delete</span>
+              </div>
+              <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white mb-2">Delete Chat Session?</h3>
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                Are you sure you want to permanently delete <strong className="text-slate-700 dark:text-slate-300 break-words font-semibold">{deleteModalSession.name}</strong>? This action cannot be undone.
+              </p>
+            </div>
+            <div className="bg-slate-50 dark:bg-slate-800/50 p-4 sm:p-6 flex flex-col-reverse sm:flex-row gap-3 sm:justify-end border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                className="w-full sm:w-auto px-6 py-2.5 sm:py-2 text-sm font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                onClick={() => setDeleteModalSession(null)}
+                disabled={deletingSessionId !== null}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="w-full sm:w-auto px-6 py-2.5 sm:py-2 text-sm font-bold text-white bg-red-600 rounded-xl hover:bg-red-700 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                onClick={confirmDeleteSession}
+                disabled={deletingSessionId !== null}
+              >
+                {deletingSessionId === deleteModalSession.id ? (
+                  <>
+                    <span className="material-symbols-outlined text-[18px] animate-spin">progress_activity</span>
+                    Deleting...
+                  </>
+                ) : (
+                  'Delete'
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>  
   );
 }

@@ -1,4 +1,4 @@
-import { apiGet, apiPost } from './apiClient';
+import { apiGet, apiPost, apiDelete } from './apiClient';
 import type {
   SendMessageRequest,
   SendMessageResponse,
@@ -26,6 +26,11 @@ export async function getSessions(pageNumber = 1, pageSize = 10): Promise<ChatSe
 export async function createSession(sessionName?: string | null): Promise<ChatSessionItem> {
   const body = sessionName != null && sessionName !== '' ? { sessionName } : {};
   return apiPost<ChatSessionItem>('/api/Chat/sessions', body);
+}
+
+/** DELETE /api/Chat/sessions/{sessionId} */
+export async function deleteSession(sessionId: string): Promise<{ message: string }> {
+  return apiDelete<{ message: string }>(`/api/Chat/sessions/${encodeURIComponent(sessionId)}`);
 }
 
 /** POST /api/Chat/feedback - rating: 0 ThumbsDown, 1 ThumbsUp */
