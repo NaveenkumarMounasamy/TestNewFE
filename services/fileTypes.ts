@@ -65,12 +65,11 @@ const REGISTRY: Record<string, FileTypeDescriptor> = {
   '.txt':  { category: 'document',     icon: 'article',        label: 'Plain Text',   colorClass: { bg: 'bg-slate-50 dark:bg-slate-800',    text: 'text-slate-600'  }, supportsIndexing: true  },
 
   // Spreadsheets
-  '.xlsx': { category: 'spreadsheet',  icon: 'table_chart',    label: 'Excel',        colorClass: { bg: 'bg-emerald-50 dark:bg-emerald-900/20', text: 'text-emerald-600' }, supportsIndexing: false },
+  '.xlsx': { category: 'spreadsheet',  icon: 'table_chart',    label: 'Excel',        colorClass: { bg: 'bg-emerald-50 dark:bg-emerald-900/20', text: 'text-emerald-600' }, supportsIndexing: true },
   '.csv':  { category: 'spreadsheet',  icon: 'table_chart',    label: 'CSV',          colorClass: { bg: 'bg-emerald-50 dark:bg-emerald-900/20', text: 'text-emerald-600' }, supportsIndexing: true  },
 
   // Presentations
-  '.ppt':  { category: 'presentation', icon: 'slideshow',      label: 'PowerPoint',   colorClass: { bg: 'bg-orange-50 dark:bg-orange-900/20', text: 'text-orange-600' }, supportsIndexing: false },
-  '.pptx': { category: 'presentation', icon: 'slideshow',      label: 'PowerPoint',   colorClass: { bg: 'bg-orange-50 dark:bg-orange-900/20', text: 'text-orange-600' }, supportsIndexing: false },
+  '.pptx': { category: 'presentation', icon: 'slideshow',      label: 'PowerPoint',   colorClass: { bg: 'bg-orange-50 dark:bg-orange-900/20', text: 'text-orange-600' }, supportsIndexing: true },
 
   // Images
   '.png':  { category: 'image',        icon: 'image',          label: 'PNG',          colorClass: { bg: 'bg-violet-50 dark:bg-violet-900/20', text: 'text-violet-600' }, supportsIndexing: false },
