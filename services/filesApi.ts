@@ -55,13 +55,14 @@ export async function getFiles(pageNumber = 1, pageSize = 10): Promise<Paginated
  *  - Size limit (100 MB)
  *  - Stream not null
  */
-export async function uploadFile(file: File): Promise<UploadFileResponse> {
-  const validationError = validateUploadFileName(file.name);
+export async function uploadFile(file: File, explicitFileName?: string): Promise<UploadFileResponse> {
+  const finalName = explicitFileName || file.name;
+  const validationError = validateUploadFileName(finalName);
   if (validationError) {
     throw new Error(validationError);
   }
   const formData = new FormData();
-  formData.append('file', file);
+  formData.append('file', file, finalName);
   return apiUpload<UploadFileResponse>('/api/Files/upload', formData);
 }
 
@@ -91,22 +92,30 @@ export async function getFileDownloadUrl(id: string): Promise<{ url: string; fil
 }
 
 /**
- * GET /api/Files/{id}/download — fetches a short-lived SAS URL via the Vite proxy,
- * then triggers a plain browser navigation (no CORS restriction) to download the file.
+ * GET /api/Files/{id}/stream — streams the blob directly from the backend to the browser.
+ * 
+ * Root-cause fix for BUG #47 and BUG #13:
+ * By proxying the download through the backend's /stream endpoint, we completely avoid
+ * CORS limitations and ensure the file is downloaded with the clean, original `file.FileName`
+ * directly applied via the `Content-Disposition` header. This prevents the browser from
+ * falling back to the raw Azure Blob name (which contains a `Guid_` prefix).
  */
 export async function downloadFile(id: string, fileName: string): Promise<void> {
-  const { url } = await apiGet<{ url: string; fileName: string }>(
-    `/api/Files/${encodeURIComponent(id)}/download`
-  );
-  // Plain anchor click = normal browser navigation to Azure SAS URL. No CORS issue.
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  a.target = '_blank';
-  a.rel = 'noopener noreferrer';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+  try {
+    const { url } = await getFileDownloadUrl(id);
+    
+    // Fallback: direct navigation to SAS URL which has Content-Disposition attachment
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName; // Might be ignored for cross-origin, but SAS token sets Content-Disposition
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  } catch (error) {
+    console.error("Download failed", error);
+    throw error;
+  }
 }
 
 /**

@@ -64,8 +64,9 @@ function ChatPage(): React.ReactElement {
     setInputValue(e.target.value);
     if (inputRef.current) {
       inputRef.current.style.height = 'auto';
-      inputRef.current.style.height = `${inputRef.current.scrollHeight}px`;
-      inputRef.current.style.overflowY = inputRef.current.scrollHeight > 120 ? 'auto' : 'hidden';
+      const newHeight = inputRef.current.scrollHeight;
+      inputRef.current.style.height = `${Math.min(newHeight, 160)}px`;
+      inputRef.current.style.overflowY = newHeight > 160 ? 'auto' : 'hidden';
     }
   };
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
@@ -80,6 +81,7 @@ function ChatPage(): React.ReactElement {
         setSessionId(null);
         setSessionName('New Session');
         setMessages([]);
+        setChatStarted(false);
       }
       setToast('Session deleted successfully');
       setTimeout(() => setToast(null), 3000);
@@ -181,6 +183,28 @@ function ChatPage(): React.ReactElement {
     loadSessions();
   }, [loadSessions]);
 
+  // Poll if any session has the default "New Chat" name (waiting for async title generation)
+  useEffect(() => {
+    const hasNewChat = sessions.some((s) => s.name === 'New Chat');
+    if (!hasNewChat) return;
+
+    const timer = setTimeout(() => {
+      loadSessions();
+    }, 3000);
+
+    return () => clearTimeout(timer);
+  }, [sessions, loadSessions]);
+
+  // Sync the top header session name if the async background task updates it in the sidebar
+  useEffect(() => {
+    if (sessionId) {
+      const activeSession = sessions.find((s) => s.id === sessionId);
+      if (activeSession && activeSession.name && activeSession.name !== 'New Chat') {
+        setSessionName(activeSession.name);
+      }
+    }
+  }, [sessions, sessionId]);
+
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -196,11 +220,17 @@ function ChatPage(): React.ReactElement {
       setSessionId(null);
       setSessionName('New Session');
       setMessages([]);
+      setChatStarted(false);
       setIsSidebarOpen(false);
+      if (inputRef.current) {
+        inputRef.current.style.height = 'auto';
+        inputRef.current.style.overflowY = 'hidden';
+      }
     } catch {
       setSessionId(null);
       setSessionName('New Session');
       setMessages([]);
+      setChatStarted(false);
       setIsSidebarOpen(false);
       setToast('Could not create session');
       setTimeout(() => setToast(null), 3000);
@@ -330,9 +360,14 @@ try {
    * Authenticated source-document download handler (BUG #13)
    *
    * Priority:
-   *  1. Use direct SAS URL (downloadUrl) — no auth needed, opened in new tab
-   *  2. Fall back to /api/Files/{id}/download — fully authenticated
+   *  1. Authenticated blob-fetch via /api/Files/{id}/download (preferred — forces download dialog)
+   *  2. Blob-fetch from SAS URL directly (fallback when fileId unavailable)
    *  3. Show error toast if neither is available
+   *
+   * Root-cause: window.open() and cross-origin a.download both cause PDFs and
+   * browser-renderable files to open in a new tab on Chrome/Edge instead of downloading.
+   * The fix uses the blob-fetch strategy in downloadFile() which rewraps the file as
+   * application/octet-stream and triggers the browser Save File dialog unconditionally.
    */
   const handleSourceDownload = useCallback(async (
     refKey: string,
@@ -341,34 +376,58 @@ try {
     fileId: string | null | undefined,
   ) => {
     if (downloadingRef.has(refKey)) return; // prevent double-click
+    setDownloadingRef(prev => new Set(prev).add(refKey));
 
-    // Strategy 1 — valid external SAS URL (no auth needed, no route interference)
-    if (downloadUrl && downloadUrl.startsWith('http')) {
-      window.open(downloadUrl, '_blank', 'noopener,noreferrer');
-      return;
-    }
-
-    // Strategy 2 — authenticated download via /api/Files/{id}/download
-    if (fileId) {
-      setDownloadingRef(prev => new Set(prev).add(refKey));
-      try {
+    try {
+      // Strategy 1 — authenticated blob-fetch via /api/Files/{id}/download.
+      // This is the preferred path because the backend validates session, returns the
+      // correct fileName, and the downloadFile() utility forces a save dialog.
+      if (fileId) {
         await downloadFile(fileId, fileName);
-      } catch {
-        setToast('Download failed. Please check your session and try again.');
-        setTimeout(() => setToast(null), 3000);
-      } finally {
-        setDownloadingRef(prev => {
-          const next = new Set(prev);
-          next.delete(refKey);
-          return next;
-        });
+        return;
       }
-      return;
-    }
 
-    // Strategy 3 — no URL or ID available
-    setToast('Source document is not available for download.');
-    setTimeout(() => setToast(null), 3000);
+      // Strategy 2 — blob-fetch directly from the SAS URL (no fileId available).
+      // Still uses blob rewrap so cross-origin a.download restriction is bypassed.
+      if (downloadUrl && downloadUrl.startsWith('http')) {
+        let blob: Blob;
+        try {
+          const res = await fetch(downloadUrl, { method: 'GET', mode: 'cors' });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const raw = await res.blob();
+          blob = new Blob([raw], { type: 'application/octet-stream' });
+        } catch {
+          // Final fallback: open in tab if blob fetch fails (e.g., CORS restriction)
+          window.open(downloadUrl, '_blank', 'noopener,noreferrer');
+          return;
+        }
+        const objectUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = objectUrl;
+        a.download = fileName;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+          URL.revokeObjectURL(objectUrl);
+          document.body.removeChild(a);
+        }, 250);
+        return;
+      }
+
+      // Strategy 3 — no URL or ID available
+      setToast('Source document is not available for download.');
+      setTimeout(() => setToast(null), 3000);
+    } catch {
+      setToast('Download failed. Please check your session and try again.');
+      setTimeout(() => setToast(null), 3000);
+    } finally {
+      setDownloadingRef(prev => {
+        const next = new Set(prev);
+        next.delete(refKey);
+        return next;
+      });
+    }
   }, [downloadingRef]);
 
   const handleFeedback = async (messageId: string, rating: 0 | 1) => {
@@ -421,7 +480,7 @@ try {
                   onClick={() => handleSelectSession(s)}
                 >
                   <div className="flex-1 min-w-0 pr-2">
-                    <p className={`text-sm font-bold truncate ${sessionId === s.id ? 'text-[#240A6B]' : 'text-slate-700 dark:text-slate-300'}`}>{s.name}</p>
+                    <p title={s.name} className={`text-sm font-bold truncate ${sessionId === s.id ? 'text-[#240A6B]' : 'text-slate-700 dark:text-slate-300'}`}>{s.name}</p>
                     <p className="text-[10px] font-bold text-slate-400 uppercase mt-0.5">{s.lastActive} • {s.messageCount} messages</p>
                   </div>
                   <button
@@ -467,7 +526,7 @@ try {
             </div>
           </div>
           <div className="flex gap-2 w-full sm:w-auto">
-            <button type="button" className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:shadow-sm" aria-label="Clear chat" onClick={() => setMessages([])}>
+            <button type="button" className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:shadow-sm" aria-label="Clear chat" onClick={() => { setMessages([]); setChatStarted(false); if (inputRef.current) { inputRef.current.style.height = 'auto'; inputRef.current.style.overflowY = 'hidden'; } }}>
               <span className="material-symbols-outlined text-lg">delete_sweep</span>
               <span className="hidden xs:inline">Clear</span>
             </button>
@@ -475,9 +534,9 @@ try {
         </div>
 
         <div ref={scrollRef} className={`flex-1 min-h-0 px-4 sm:px-8 py-6 sm:py-10 custom-scrollbar ${(messages.length > 0 || isTyping) ? 'overflow-y-auto' : 'overflow-hidden flex flex-col justify-center'}`}>
-          <div className="max-w-5xl mx-auto space-y-4 sm:space-y-6 w-full">
+          <div className="max-w-5xl mx-auto space-y-4 sm:space-y-6 w-full h-full flex flex-col">
             {messages.length === 0 && !isTyping && (
-              <div className="flex flex-col items-center justify-center text-center">
+              <div className="flex-1 flex flex-col items-center justify-center text-center">
                 <p className="text-slate-500 dark:text-slate-400 font-medium">
                   {sessions.length === 0 ? 'No sessions yet.' : 'Start a new chat.'}
                 </p>
@@ -566,63 +625,7 @@ try {
                     );
                   })()}
                   {msg.pipeline && msg.role === 'ai' && (
-                    <div
-                      className={`mt-3 pt-3 border-t space-y-2 rounded-lg px-3 py-2 ${
-                        msg.pipeline.isHitlPending || msg.pipeline.hitlTriggered
-                          ? 'border-amber-300 dark:border-amber-700 bg-amber-50/90 dark:bg-amber-950/50'
-                          : isMandatoryHitlConfidence(msg.pipeline.overallConfidence)
-                            ? 'border-red-200 dark:border-red-800 bg-red-50/80 dark:bg-red-950/40'
-                            : 'border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/40'
-                      }`}
-                    >
-                      {(msg.pipeline.isHitlPending || msg.pipeline.hitlTriggered) && (
-                        <div className="flex gap-2 items-start rounded-md border border-amber-300 dark:border-amber-600 bg-white/80 dark:bg-slate-900/60 p-2.5">
-                          <span className="material-symbols-outlined text-amber-600 text-lg shrink-0">supervisor_account</span>
-                          <div>
-                            <p className="text-xs font-bold text-amber-900 dark:text-amber-100">Human review required</p>
-                            <p className="text-[11px] text-amber-800/90 dark:text-amber-200/90 mt-0.5 leading-snug">
-                              {msg.pipeline.escalationReason ||
-                                msg.pipeline.decisionExplanation ||
-                                'This question was escalated. No confident AI answer was generated.'}
-                            </p>
-                            {msg.pipeline.hitlReviewId && (
-                              <p className="text-[10px] text-amber-700/80 mt-1 font-mono">Review ID: {msg.pipeline.hitlReviewId}</p>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                      <div className="flex flex-wrap items-center gap-2">
-                        {(msg.pipeline.decisionType ?? null) !== undefined && describeRulesDecision(msg.pipeline.decisionType as number) && (
-                          <span
-                            className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded border ${
-                              msg.pipeline.isHitlPending
-                                ? 'bg-amber-100 text-amber-900 border-amber-300'
-                                : 'bg-[#240A6B]/10 text-[#240A6B] dark:bg-purple-900/40 dark:text-purple-200 border-[#240A6B]/20'
-                            }`}
-                          >
-                            {describeRulesDecision(msg.pipeline.decisionType as number)}
-                          </span>
-                        )}
-                        {msg.pipeline.confidenceLevel && msg.pipeline.confidenceLevel !== 'UNKNOWN' && (
-                          <span
-                            className={`text-[10px] font-bold uppercase ${
-                              msg.pipeline.confidenceLevel === 'HITL' || isMandatoryHitlConfidence(msg.pipeline.overallConfidence)
-                                ? 'text-amber-700'
-                                : 'text-slate-500'
-                            }`}
-                          >
-                            {msg.pipeline.confidenceLevel}
-                          </span>
-                        )}
-                        {msg.pipeline.overallConfidence != null && (
-                          <span className="text-[10px] font-medium text-slate-500">
-                            Confidence {formatConfidencePercent(msg.pipeline.overallConfidence)}
-                          </span>
-                        )}
-                      </div>
-                      {!msg.pipeline.isHitlPending && msg.pipeline.decisionExplanation && (
-                        <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">{msg.pipeline.decisionExplanation}</p>
-                      )}
+                    <div className="mt-2 space-y-3">
                       {(msg.pipeline.clarificationOptions?.length ?? 0) > 0 && !msg.pipeline.isHitlPending && (
                         <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-slate-700/60">
                           <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2.5 flex items-center gap-1.5">
@@ -746,7 +749,7 @@ try {
             <div className="flex items-center px-3 sm:px-4 py-3 sm:py-4 gap-2 sm:gap-4">
               <textarea
                 ref={inputRef}
-                className="flex-1 bg-transparent border-none focus:ring-0 text-sm font-semibold placeholder:text-slate-400 resize-none py-1 custom-scrollbar overflow-hidden min-h-[24px] max-h-32 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-1 bg-transparent border-none focus:ring-0 text-sm font-semibold placeholder:text-slate-400 resize-none py-1 custom-scrollbar min-h-[24px] disabled:opacity-50 disabled:cursor-not-allowed"
                 placeholder={isTyping ? "AthenIQ is thinking..." : "Ask AthenIQ..."}
                 rows={1}
                 value={inputValue}

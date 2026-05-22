@@ -155,19 +155,19 @@ function DocumentManagement(): React.ReactElement {
   }, [PAGE_SIZE]);
 
   // ---------------------------------------------------------------------------
-  // Shared filter engine — single source of truth for category→extension mapping
+  // Shared filter engine — only indexed-supported extensions
+  // Must stay in sync with fileTypes.ts REGISTRY
   // ---------------------------------------------------------------------------
   const FILE_CATEGORY_FILTERS: Record<string, (ext: string) => boolean> = {
-    'All':      () => true,
-    'PDF':      (ext) => ext === '.pdf',
-    'DOC/DOCX': (ext) => ext === '.doc' || ext === '.docx',
-    'TXT':      (ext) => ext === '.txt' || ext === '.md',
-    'PPT/PPTX': (ext) => ext === '.ppt' || ext === '.pptx',
-    'XLSX':     (ext) => ext === '.xls' || ext === '.xlsx',
-    'CSV':      (ext) => ext === '.csv',
-    'ZIP':      (ext) => ext === '.zip' || ext === '.rar' || ext === '.7z' || ext === '.tar' || ext === '.gz',
-    'JPG/PNG':  (ext) => ext === '.jpg' || ext === '.jpeg' || ext === '.png' || ext === '.gif' || ext === '.bmp' || ext === '.webp' || ext === '.tiff' || ext === '.tif',
-    'HTML':     (ext) => ext === '.html' || ext === '.htm',
+    'All':   () => true,
+    'PDF':   (ext) => ext === '.pdf',
+    'DOCX':  (ext) => ext === '.docx',
+    'PPTX':  (ext) => ext === '.pptx',
+    'XLSX':  (ext) => ext === '.xlsx',
+    'CSV':   (ext) => ext === '.csv',
+    'TXT':   (ext) => ext === '.txt',
+    'MD':    (ext) => ext === '.md',
+    'HTML':  (ext) => ext === '.html' || ext === '.htm',
   };
 
   const filteredFiles = files.filter(f => {
@@ -255,7 +255,7 @@ function DocumentManagement(): React.ReactElement {
       );
 
       try {
-        const res = await uploadFile(item.file);
+        const res = await uploadFile(item.file, item.fileName);
         if (!isMountedRef.current) return null;
 
         // Upload succeeded, processing started — prepend to grid immediately
@@ -426,7 +426,10 @@ function DocumentManagement(): React.ReactElement {
         messages.push(`${tooLarge.length} file(s) exceed the ${MAX_MB} MB limit`);
       }
       if (unsupported.length > 0) {
-        toast.error('Unsupported file type. Please upload only PDF, DOCX, PPT, XLSX, CSV, TXT, JPG/PNG, HTML, or ZIP files.');
+        toast.error(
+          `Unsupported file type. Only fully AI-indexed formats are accepted: ` +
+          `PDF, DOCX, PPTX, XLSX, CSV, TXT, MD, HTML.`
+        );
       }
       if (messages.length > 0) {
         toast.error(messages.join(' · '));
@@ -552,9 +555,9 @@ function DocumentManagement(): React.ReactElement {
           <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white mb-2">Drop files to index</h3>
           <p className="text-[11px] sm:text-sm font-medium text-slate-400 mb-2 max-w-sm px-4">AI will automatically OCR and tag your documents for semantic search.</p>
           <div className="flex flex-wrap items-center justify-center gap-1.5 mb-6 px-4 max-w-lg">
-            <span className="text-[9px] font-black text-slate-400 mr-1 uppercase tracking-widest">Supported Formats:</span>
-            {['PDF', 'DOC/DOCX', 'PPT/PPTX', 'XLSX', 'CSV', 'TXT', 'JPG/PNG', 'ZIP', 'HTML'].map(ext => (
-              <span key={ext} className="px-2 py-1 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[9px] font-bold uppercase tracking-wider rounded-md shadow-sm border border-slate-200 dark:border-slate-700">
+            <span className="text-[9px] font-black text-slate-400 mr-1 uppercase tracking-widest">AI-Indexed Formats:</span>
+            {['PDF', 'DOCX', 'PPTX', 'XLSX', 'CSV', 'TXT', 'MD', 'HTML'].map(ext => (
+              <span key={ext} className="px-2 py-1 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 text-[9px] font-bold uppercase tracking-wider rounded-md shadow-sm border border-emerald-200 dark:border-emerald-800">
                 {ext}
               </span>
             ))}
@@ -770,16 +773,15 @@ function DocumentManagement(): React.ReactElement {
                     <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Asset Type</label>
                     <div className="grid grid-cols-2 gap-2">
                       {([
-                        { key: 'All',      icon: 'all_inclusive' },
-                        { key: 'PDF',      icon: 'picture_as_pdf' },
-                        { key: 'DOC/DOCX', icon: 'description' },
-                        { key: 'TXT',      icon: 'article' },
-                        { key: 'PPT/PPTX', icon: 'slideshow' },
-                        { key: 'XLSX',     icon: 'table_chart' },
-                        { key: 'CSV',      icon: 'table_rows' },
-                        { key: 'ZIP',      icon: 'folder_zip' },
-                        { key: 'JPG/PNG',  icon: 'image' },
-                        { key: 'HTML',     icon: 'html' },
+                        { key: 'All',  icon: 'all_inclusive' },
+                        { key: 'PDF',  icon: 'picture_as_pdf' },
+                        { key: 'DOCX', icon: 'description' },
+                        { key: 'PPTX', icon: 'slideshow' },
+                        { key: 'XLSX', icon: 'table_chart' },
+                        { key: 'CSV',  icon: 'table_rows' },
+                        { key: 'TXT',  icon: 'article' },
+                        { key: 'MD',   icon: 'article' },
+                        { key: 'HTML', icon: 'html' },
                       ] as { key: string; icon: string }[]).map(({ key: cat, icon }) => {
                         const isSelected = filterCategory === cat;
                         return (
@@ -854,10 +856,12 @@ function DocumentManagement(): React.ReactElement {
                               title={doc.fileName}
                               className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate max-w-[140px] sm:max-w-[260px] block"
                             >
-                              {/* BUG #33: Display name without extension; extension shown in Type column */}
+                              {/* BUG #33: Display name without extension; extension shown in Type column. */}
+                              {/* The desc.label (e.g. "Word Doc") is removed here — it was redundantly
+                                  displaying the file type inside the Name column while a dedicated Type
+                                  column already shows it. */}
                               {doc.fileName.includes('.') ? doc.fileName.substring(0, doc.fileName.lastIndexOf('.')) : doc.fileName}
                             </span>
-                            <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">{desc.label}</span>
                           </div>
                         </div>
                       </td>
@@ -871,10 +875,12 @@ function DocumentManagement(): React.ReactElement {
                         <span className="flex flex-col gap-1 items-start">
                           <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[8px] sm:text-[9px] font-black uppercase tracking-widest ${doc.processingStatus === 2 ? 'bg-[#F0FDF4] text-[#16A34A] border border-green-100' : doc.processingStatus === 3 ? 'bg-red-50 text-red-700 border border-red-100' : 'bg-amber-50 text-amber-700 border border-amber-100'}`}>
                             <span className={`w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full ${doc.processingStatus === 2 ? 'bg-[#16A34A]' : doc.processingStatus === 3 ? 'bg-red-500' : 'bg-amber-500'}`} />
+                            {/* BUG #34: Status always shows the primary label only (e.g. "Completed").
+                                The previous "· stored" suffix was confusing — it appeared as
+                                "Completed · stored" and users read it as "Completed Stored".
+                                Whether a file is indexed or only blob-stored is pipeline-internal
+                                detail and must not appear in the user-facing status column. */}
                             {PROCESSING_STATUS_LABEL[doc.processingStatus]}
-                            {!desc.supportsIndexing && doc.processingStatus === 2 && (
-                              <span className="ml-1 text-slate-400 normal-case font-normal tracking-normal">· stored</span>
-                            )}
                           </span>
                           {doc.processingStatus === 3 && doc.errorMessage && (
                             <span className="text-[10px] text-red-500/80 font-medium max-w-[200px] leading-tight break-words">{doc.errorMessage}</span>

@@ -21,7 +21,6 @@ function DashboardPage(): React.ReactElement {
     const now = new Date();
     const from = new Date(now.getFullYear(), now.getMonth(), 1);
     const fmt = (d: Date) => {
-      // Create a date handling timezone offset cleanly
       const offset = d.getTimezoneOffset() * 60000;
       return new Date(d.getTime() - offset).toISOString().split("T")[0];
     };
@@ -33,6 +32,31 @@ function DashboardPage(): React.ReactElement {
   const [to, setTo] = useState(defaults.to);
   const [sourceFilter, setSourceFilter] = useState("All Results");
   const [sortOrder, setSortOrder] = useState("Highest Score");
+
+  // Helper to convert YYYY-MM-DD to a timezone-aware ISO string for the backend
+  const toLocalISO = useCallback((dateStr: string, isEnd: boolean) => {
+    if (!dateStr) return dateStr;
+    const parts = dateStr.split('-');
+    if (parts.length !== 3) return dateStr;
+    
+    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    if (isNaN(d.getTime())) return dateStr;
+
+    if (isEnd) {
+      d.setHours(23, 59, 59, 999);
+    } else {
+      d.setHours(0, 0, 0, 0);
+    }
+
+    const offset = d.getTimezoneOffset();
+    const sign = offset > 0 ? '-' : '+';
+    const absOffset = Math.abs(offset);
+    const hours = String(Math.floor(absOffset / 60)).padStart(2, '0');
+    const minutes = String(absOffset % 60).padStart(2, '0');
+    
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${sign}${hours}:${minutes}`;
+  }, []);
 
   // Timezone-aware today string — prevents UTC vs local day mismatch (e.g. IST UTC+5:30)
   const localToday = React.useMemo(() => {
@@ -107,12 +131,12 @@ function DashboardPage(): React.ReactElement {
   }, []);
 
   useEffect(() => {
-    fetchDashboard(from, to);
-  }, [from, to, fetchDashboard]);
+    fetchDashboard(toLocalISO(from, false), toLocalISO(to, true));
+  }, [from, to, fetchDashboard, toLocalISO]);
 
   useEffect(() => {
-    fetchTags(from, to, sourceFilter);
-  }, [from, to, sourceFilter, fetchTags]);
+    fetchTags(toLocalISO(from, false), toLocalISO(to, true), sourceFilter);
+  }, [from, to, sourceFilter, fetchTags, toLocalISO]);
 
   function buildKpis(m: OverallMetrics) {
     const n = (v?: number) => (v ?? 0).toLocaleString();
@@ -777,18 +801,18 @@ function DashboardPage(): React.ReactElement {
                                                   {log.question}
                                                 </div>
 
-                                                <div className="text-slate-600 text-[13px] leading-relaxed line-clamp-3" title="Click to view full response">
+                                                <div className="text-slate-600 text-[13px] leading-relaxed line-clamp-3" title={log.response}>
                                                   {log.response}
                                                 </div>
 
-                                                <div className="pt-0.5">
-                                                  <span className="text-[11px] font-bold tracking-wide whitespace-nowrap bg-slate-100 text-slate-600 px-2 py-1 rounded-md border border-slate-200">
+                                                <div className="min-w-0 pt-0.5">
+                                                  <span className="text-[11px] font-bold tracking-wide whitespace-nowrap bg-slate-100 text-slate-600 px-2 py-1 rounded-md border border-slate-200 block truncate">
                                                     {log.accuray}
                                                   </span>
                                                 </div>
 
                                                 <div
-                                                  className={`font-bold pt-0.5 ${log.confidence === 0
+                                                  className={`font-bold pt-0.5 whitespace-nowrap ${log.confidence === 0
                                                       ? "text-slate-400"
                                                       : log.confidence > 85
                                                         ? "text-emerald-600"
