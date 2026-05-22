@@ -11,6 +11,7 @@ function DashboardPage(): React.ReactElement {
   const [loading, setLoading] = useState(true);
   const [tagLoading, setTagLoading] = useState(true);
   const [expandedTag, setExpandedTag] = useState<string | null>(null);
+  const [tagLogPages, setTagLogPages] = useState<Record<string, number>>({});
   const [selectedLog, setSelectedLog] = useState<any | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [suggestionDismissed, setSuggestionDismissed] = useState(false);
@@ -748,72 +749,108 @@ function DashboardPage(): React.ReactElement {
                                     </div>
 
                                     <div className="divide-y divide-slate-100">
-                                      {[...(tag.logs || [])]
-                                        .sort((a: any, b: any) => {
+                                      {(() => {
+                                        const PAGE_SIZE = 10;
+                                        const currentPage = tagLogPages[tag.name] || 1;
+                                        const sortedLogs = [...(tag.logs || [])].sort((a: any, b: any) => {
                                           if (sortOrder === "Highest Score") return b.confidence - a.confidence;
                                           if (sortOrder === "Lowest Score") return a.confidence - b.confidence;
                                           if (sortOrder === "Source Type") return a.source.localeCompare(b.source);
                                           return 0;
-                                        })
-                                        .map((log: any, index: number) => (
-                                        <div
-                                          key={index}
-                                          onClick={() => setSelectedLog(log)}
-                                          className="grid grid-cols-[1.5fr_2.5fr_3fr_1fr_1fr_1.5fr_0.8fr] gap-4 px-6 py-4 items-start text-sm hover:bg-slate-50/50 transition-colors cursor-pointer"
-                                        >
-                                          <div className="text-xs font-semibold text-slate-600 truncate" title={log.userId}>
-                                            {log.userId}
-                                          </div>
+                                        });
+                                        const totalPages = Math.ceil(sortedLogs.length / PAGE_SIZE);
+                                        const paginatedLogs = sortedLogs.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
-                                          <div className="italic text-slate-700 text-[13px] leading-relaxed line-clamp-3" title={log.question}>
-                                            {log.question}
-                                          </div>
+                                        return (
+                                          <>
+                                            {paginatedLogs.map((log: any, index: number) => (
+                                              <div
+                                                key={index}
+                                                onClick={() => setSelectedLog(log)}
+                                                className="grid grid-cols-[1.5fr_2.5fr_3fr_1fr_1fr_1.5fr_0.8fr] gap-4 px-6 py-4 items-start text-sm hover:bg-slate-50/50 transition-colors cursor-pointer"
+                                              >
+                                                <div className="text-xs font-semibold text-slate-600 truncate" title={log.userId}>
+                                                  {log.userId}
+                                                </div>
 
-                                          <div className="text-slate-600 text-[13px] leading-relaxed line-clamp-3" title={log.response}>
-                                            {log.response}
-                                          </div>
+                                                <div className="italic text-slate-700 text-[13px] leading-relaxed line-clamp-3" title={log.question}>
+                                                  {log.question}
+                                                </div>
 
-                                          <div className="pt-0.5">
-                                            <span className="text-[11px] font-bold tracking-wide whitespace-nowrap bg-slate-100 text-slate-600 px-2 py-1 rounded-md border border-slate-200">
-                                              {log.accuray}
-                                            </span>
-                                          </div>
+                                                <div className="text-slate-600 text-[13px] leading-relaxed line-clamp-3" title="Click to view full response">
+                                                  {log.response}
+                                                </div>
 
-                                          <div
-                                            className={`font-bold pt-0.5 ${log.confidence === 0
-                                                ? "text-slate-400"
-                                                : log.confidence > 85
-                                                  ? "text-emerald-600"
-                                                  : log.confidence > 70
-                                                    ? "text-amber-500"
-                                                    : "text-red-600"
-                                              }`}
-                                          >
-                                            {log.confidence === 0 ? "-" : `${log.confidence}%`}
-                                          </div>
+                                                <div className="pt-0.5">
+                                                  <span className="text-[11px] font-bold tracking-wide whitespace-nowrap bg-slate-100 text-slate-600 px-2 py-1 rounded-md border border-slate-200">
+                                                    {log.accuray}
+                                                  </span>
+                                                </div>
 
-                                          <div className="text-blue-600 text-xs font-medium pt-0.5 truncate" title={log.source}>
-                                            {log.source}
-                                          </div>
+                                                <div
+                                                  className={`font-bold pt-0.5 ${log.confidence === 0
+                                                      ? "text-slate-400"
+                                                      : log.confidence > 85
+                                                        ? "text-emerald-600"
+                                                        : log.confidence > 70
+                                                          ? "text-amber-500"
+                                                          : "text-red-600"
+                                                    }`}
+                                                >
+                                                  {log.confidence === 0 ? "-" : `${log.confidence}%`}
+                                                </div>
 
-                                          <div className="flex justify-center pt-0.5">
-                                            <span
-                                              className={`material-symbols-outlined text-[18px] ${log.feedback === "negative"
-                                                  ? "text-red-500"
-                                                  : log.feedback === "positive"
-                                                    ? "text-emerald-500"
-                                                    : "text-slate-300"
-                                                }`}
-                                            >
-                                              {log.feedback === "negative"
-                                                ? "thumb_down"
-                                                : log.feedback === "positive"
-                                                  ? "thumb_up"
-                                                  : "remove"}
-                                            </span>
-                                          </div>
-                                        </div>
-                                      ))}
+                                                <div className="text-blue-600 text-xs font-medium pt-0.5 truncate" title={log.source}>
+                                                  {log.source}
+                                                </div>
+
+                                                <div className="flex justify-center pt-0.5">
+                                                  <span
+                                                    className={`material-symbols-outlined text-[18px] ${log.feedback === "negative"
+                                                        ? "text-red-500"
+                                                        : log.feedback === "positive"
+                                                          ? "text-emerald-500"
+                                                          : "text-slate-300"
+                                                      }`}
+                                                  >
+                                                    {log.feedback === "negative"
+                                                      ? "thumb_down"
+                                                      : log.feedback === "positive"
+                                                        ? "thumb_up"
+                                                        : "remove"}
+                                                  </span>
+                                                </div>
+                                              </div>
+                                            ))}
+                                            {totalPages > 0 && (
+                                              <div className="flex items-center justify-between px-6 py-4 border-t border-slate-200 bg-slate-50/50">
+                                                <span className="text-xs text-slate-500 font-medium">
+                                                  Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, sortedLogs.length)} of {sortedLogs.length} logs
+                                                </span>
+                                                <div className="flex items-center gap-2">
+                                                  <button
+                                                    disabled={currentPage === 1}
+                                                    onClick={(e) => { e.stopPropagation(); setTagLogPages(prev => ({ ...prev, [tag.name]: Math.max(1, currentPage - 1) })); }}
+                                                    className="p-1 rounded-md text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 disabled:opacity-30 transition-colors"
+                                                  >
+                                                    <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+                                                  </button>
+                                                  <span className="text-xs font-bold text-slate-600 px-2">
+                                                    {currentPage} / {totalPages}
+                                                  </span>
+                                                  <button
+                                                    disabled={currentPage === totalPages}
+                                                    onClick={(e) => { e.stopPropagation(); setTagLogPages(prev => ({ ...prev, [tag.name]: Math.min(totalPages, currentPage + 1) })); }}
+                                                    className="p-1 rounded-md text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 disabled:opacity-30 transition-colors"
+                                                  >
+                                                    <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+                                                  </button>
+                                                </div>
+                                              </div>
+                                            )}
+                                          </>
+                                        );
+                                      })()}
                                     </div>
                                   </div>
                                 </div>

@@ -65,6 +65,7 @@ function ChatPage(): React.ReactElement {
     if (inputRef.current) {
       inputRef.current.style.height = 'auto';
       inputRef.current.style.height = `${inputRef.current.scrollHeight}px`;
+      inputRef.current.style.overflowY = inputRef.current.scrollHeight > 120 ? 'auto' : 'hidden';
     }
   };
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
@@ -238,6 +239,7 @@ function ChatPage(): React.ReactElement {
     setInputValue('');
     if (inputRef.current) {
       inputRef.current.style.height = 'auto';
+      inputRef.current.style.overflowY = 'hidden';
     }
     setIsTyping(true);
   
@@ -490,7 +492,7 @@ try {
                       <span className="material-symbols-outlined text-[#240A6B] text-[14px] sm:text-[16px]">smart_toy</span>
                     </div>
                   )}
-                  <span>{msg.role === 'ai' ? 'AthenIQ AI' : 'You'}</span>
+                  <span>{msg.role === 'ai' ? 'AthenIQ' : 'You'}</span>
                   <span>•</span>
                   <span className="uppercase tracking-tighter">{msg.timestamp}</span>
                 </div>
@@ -692,7 +694,7 @@ try {
                   <div className="size-6 rounded bg-[#F2EFFB] flex items-center justify-center border border-slate-100 animate-pulse">
                     <span className="material-symbols-outlined text-[#240A6B] text-[16px]">smart_toy</span>
                   </div>
-                  <span>AthenIQ AI</span>
+                  <span>AthenIQ</span>
                 </div>
                 <div className="bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 p-4 sm:p-6 rounded-2xl rounded-tl-none shadow-sm">
                   <div className="flex gap-2">
@@ -744,7 +746,7 @@ try {
             <div className="flex items-center px-3 sm:px-4 py-3 sm:py-4 gap-2 sm:gap-4">
               <textarea
                 ref={inputRef}
-                className="flex-1 bg-transparent border-none focus:ring-0 text-sm font-semibold placeholder:text-slate-400 resize-none py-1 custom-scrollbar min-h-[24px] max-h-32 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-1 bg-transparent border-none focus:ring-0 text-sm font-semibold placeholder:text-slate-400 resize-none py-1 custom-scrollbar overflow-hidden min-h-[24px] max-h-32 disabled:opacity-50 disabled:cursor-not-allowed"
                 placeholder={isTyping ? "AthenIQ is thinking..." : "Ask AthenIQ..."}
                 rows={1}
                 value={inputValue}

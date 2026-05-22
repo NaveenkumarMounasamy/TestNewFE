@@ -923,7 +923,7 @@ function DocumentManagement(): React.ReactElement {
           </div>
 
           {/* BUG #31: Pagination Controls */}
-          {totalPages > 1 && (
+          {totalPages > 0 && (
             <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {totalFilteredCount === 0 ? '0 files' : `Showing ${(currentPage - 1) * PAGE_SIZE + 1}–${Math.min(currentPage * PAGE_SIZE, totalFilteredCount)} of ${totalFilteredCount.toLocaleString()} files`}

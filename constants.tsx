@@ -53,10 +53,10 @@ export const GENERAL_PROMPT_RESPONSES: Record<string, string> = {
   // 🤖 Identity Questions
   // -------------------------
 
-  "what is your name": "I am AthenIQ AI, your enterprise knowledge assistant.",
-  "what is your name?": "I am AthenIQ AI, your enterprise knowledge assistant.",
-  "who are you": "I am AthenIQ AI, designed to help you with enterprise knowledge and documentation.",
-  "who are you?": "I am AthenIQ AI, designed to help you with enterprise knowledge and documentation.",
+  "what is your name": "I am AthenIQ, your enterprise knowledge assistant.",
+  "what is your name?": "I am AthenIQ, your enterprise knowledge assistant.",
+  "who are you": "I am AthenIQ, designed to help you with enterprise knowledge and documentation.",
+  "who are you?": "I am AthenIQ, designed to help you with enterprise knowledge and documentation.",
   "what can you do": "I can help answer questions, retrieve enterprise knowledge, and assist with policies and documentation.",
   "what can you do?": "I can help answer questions, retrieve enterprise knowledge, and assist with policies and documentation.",
 
