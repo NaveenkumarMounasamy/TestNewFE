@@ -923,7 +923,8 @@ function DashboardPage(): React.ReactElement {
               <div className="bg-[#F8F9FC] dark:bg-slate-800/50 rounded-xl p-5 border border-slate-100 dark:border-slate-700/50">
                 <div className="flex items-center gap-2 mb-2">
                   <span className="material-symbols-outlined text-sm text-[#240A6B] dark:text-indigo-400">help</span>
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">User Query</span>
+                  {/* Bug 60: Match popup label with table column header name "Question" */}
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Question</span>
                 </div>
                 <p className="text-slate-800 dark:text-slate-200 font-medium leading-relaxed italic text-[15px]">
                   "{selectedLog.question}"
@@ -969,7 +970,7 @@ function DashboardPage(): React.ReactElement {
                       {selectedLog.feedback === "negative" ? "thumb_down" : selectedLog.feedback === "positive" ? "thumb_up" : "remove"}
                     </span>
                     <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 capitalize">
-                      {selectedLog.feedback === "positive" ? "Positive" : selectedLog.feedback === "negative" ? "Negative" : "None"}
+                      {selectedLog.feedback === "positive" ? "Positive" : selectedLog.feedback === "negative" ? "Negative" : "-"}
                     </span>
                   </div>
                 </div>

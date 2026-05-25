@@ -15,6 +15,7 @@ import { Message } from '../types';
 import type { SendMessageResponse } from '../types/api';
 import type { ChatPipelineMeta } from '../types';
 import { GENERAL_PROMPTS, GENERAL_PROMPT_RESPONSES } from '../constants';
+import { toast } from '../services/toast';
 
 function buildPipelineFromResponse(res: SendMessageResponse): ChatPipelineMeta | undefined {
   const hitlActive = Boolean(res.isHitlPending || res.hitlTriggered || res.decisionType === 3);
@@ -54,11 +55,12 @@ function ChatPage(): React.ReactElement {
   const [isTyping, setIsTyping] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [feedbackSubmitted, setFeedbackSubmitted] = useState<Set<string>>(new Set());
-  const [toast, setToast] = useState<string | null>(null);
   const [newSessionLoading, setNewSessionLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [deleteModalSession, setDeleteModalSession] = useState<SessionDisplay | null>(null);
+  // Bug 51: Guard ref to discard late-arriving history from a previous session load
+  const activeLoadId = useRef<string | null>(null);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInputValue(e.target.value);
@@ -83,13 +85,11 @@ function ChatPage(): React.ReactElement {
         setMessages([]);
         setChatStarted(false);
       }
-      setToast('Session deleted successfully');
-      setTimeout(() => setToast(null), 3000);
+      toast.success('Session deleted successfully');
       setDeleteModalSession(null);
     } catch (err) {
       console.error('Failed to delete session', err);
-      setToast('Failed to delete session');
-      setTimeout(() => setToast(null), 3000);
+      toast.error('Failed to delete session');
     } finally {
       setDeletingSessionId(null);
     }
@@ -119,19 +119,17 @@ function ChatPage(): React.ReactElement {
   };
 
   const handlePopupCancel = async () => {
+    const msgId = selectedMessageId;
     setIsPopupOpen(false);
     setFeedbackReason('');
-    setSelectedMessageId(null);  
+    setSelectedMessageId(null);
+    if (!msgId) return;
     try {
-      setFeedbackSubmitted((prev) => new Set(prev).add(selectedMessageId)); // Mark feedback as submitted
-      await submitFeedback({ messageId: selectedMessageId, rating: 0, comment: null });
-      setToast('Feedback submitted successfully');
+      setFeedbackSubmitted((prev) => new Set(prev).add(msgId));
+      await submitFeedback({ messageId: msgId, rating: 0, comment: null });
+      toast.success('Feedback submitted successfully');
     } catch {
-      setToast('Failed to submit feedback');
-    } finally {
-      setTimeout(() => setToast(null), 2500);
-      setIsPopupOpen(false); // Close the popup
-      setFeedbackReason(''); // Reset the reason
+      toast.error('Failed to submit feedback');
     }
   };
   
@@ -139,17 +137,17 @@ function ChatPage(): React.ReactElement {
 
   const handlePopupSubmit = async () => {
     if (!selectedMessageId) return;
-
+    const msgId = selectedMessageId;
+    const reason = feedbackReason;
     try {
-      setFeedbackSubmitted((prev) => new Set(prev).add(selectedMessageId));
-      await submitFeedback({ messageId: selectedMessageId, rating: 0, comment: feedbackReason });
-      setToast('Feedback submitted successfully');
+      setFeedbackSubmitted((prev) => new Set(prev).add(msgId));
+      await submitFeedback({ messageId: msgId, rating: 0, comment: reason });
+      toast.success('Feedback submitted successfully');
     } catch {
-      setToast('Failed to submit feedback');
+      toast.error('Failed to submit feedback');
     } finally {
-      setTimeout(() => setToast(null), 2500);
-      setIsPopupOpen(false); // Close the popup
-      setFeedbackReason(''); // Reset the reason
+      setIsPopupOpen(false);
+      setFeedbackReason('');
     }
   };
 
@@ -167,13 +165,16 @@ function ChatPage(): React.ReactElement {
     }
   }, []);
 
-  const loadHistory = useCallback(async (sid: string) => {
+  const loadHistory = useCallback(async (sid: string, loadId: string) => {
     try {
       const list = await getChatHistory(sid);
+      // Bug 51: Discard results if user switched sessions before this completed
+      if (activeLoadId.current !== loadId) return;
       const loaded = list.flatMap(historyItemToMessage);
       setMessages(loaded);
       setChatStarted(loaded.length > 0);
     } catch {
+      if (activeLoadId.current !== loadId) return;
       setMessages([]);
       setChatStarted(false);
     }
@@ -214,29 +215,20 @@ function ChatPage(): React.ReactElement {
   const handleNewSession = async () => {
     if (newSessionLoading) return;
     setNewSessionLoading(true);
-    try {
-      // Don't create a server session yet. Let the first message create it so the backend
-      // can auto-generate a meaningful SessionName from the user's first message.
-      setSessionId(null);
-      setSessionName('New Session');
-      setMessages([]);
-      setChatStarted(false);
-      setIsSidebarOpen(false);
-      if (inputRef.current) {
-        inputRef.current.style.height = 'auto';
-        inputRef.current.style.overflowY = 'hidden';
-      }
-    } catch {
-      setSessionId(null);
-      setSessionName('New Session');
-      setMessages([]);
-      setChatStarted(false);
-      setIsSidebarOpen(false);
-      setToast('Could not create session');
-      setTimeout(() => setToast(null), 3000);
-    } finally {
-      setNewSessionLoading(false);
+    // Bug 51: Cancel any in-flight history load
+    activeLoadId.current = null;
+    // Bug 58: Clear draft input when switching to new session
+    setInputValue('');
+    if (inputRef.current) {
+      inputRef.current.style.height = 'auto';
+      inputRef.current.style.overflowY = 'hidden';
     }
+    setSessionId(null);
+    setSessionName('New Session');
+    setMessages([]);
+    setChatStarted(false);
+    setIsSidebarOpen(false);
+    setNewSessionLoading(false);
   };
 
   useEffect(() => {
@@ -246,11 +238,20 @@ function ChatPage(): React.ReactElement {
   }, [messages]);
 
   const handleSelectSession = (s: SessionDisplay) => {
+    // Bug 51: Stamp a new load ID — any in-flight loadHistory call with the old ID is ignored
+    const loadId = `${s.id}-${Date.now()}`;
+    activeLoadId.current = loadId;
     setSessionId(s.id);
     setSessionName(s.name);
     setMessages([]);
     setChatStarted(false);
-    loadHistory(s.id);
+    // Bug 58: Clear draft input when switching sessions to prevent state leakage
+    setInputValue('');
+    if (inputRef.current) {
+      inputRef.current.style.height = 'auto';
+      inputRef.current.style.overflowY = 'hidden';
+    }
+    loadHistory(s.id, loadId);
     setIsSidebarOpen(false);
   };
 
@@ -416,11 +417,9 @@ try {
       }
 
       // Strategy 3 — no URL or ID available
-      setToast('Source document is not available for download.');
-      setTimeout(() => setToast(null), 3000);
+      toast.info('Source document is not available for download.');
     } catch {
-      setToast('Download failed. Please check your session and try again.');
-      setTimeout(() => setToast(null), 3000);
+      toast.error('Download failed. Please check your session and try again.');
     } finally {
       setDownloadingRef(prev => {
         const next = new Set(prev);
@@ -435,11 +434,9 @@ try {
     try {
       setFeedbackSubmitted((prev) => new Set(prev).add(messageId));
       await submitFeedback({ messageId, rating, comment: null });
-      setToast('Feedback submitted successfully');
-      setTimeout(() => setToast(null), 2500);
+      toast.success('Feedback submitted successfully');
     } catch {
-      setToast('Failed to submit feedback');
-      setTimeout(() => setToast(null), 2500);
+      toast.error('Failed to submit feedback');
     }
   };
 
@@ -481,7 +478,7 @@ try {
                 >
                   <div className="flex-1 min-w-0 pr-2">
                     <p title={s.name} className={`text-sm font-bold truncate ${sessionId === s.id ? 'text-[#240A6B]' : 'text-slate-700 dark:text-slate-300'}`}>{s.name}</p>
-                    <p className="text-[10px] font-bold text-slate-400 uppercase mt-0.5">{s.lastActive} • {s.messageCount} messages</p>
+                    <p className="text-[10px] font-bold text-slate-400 uppercase mt-0.5">{s.lastActive} • {s.messageCount} prompts</p>
                   </div>
                   <button
                     type="button"
@@ -522,15 +519,10 @@ try {
             </button>
             <div>
               <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white truncate max-w-[200px] sm:max-w-none">{sessionName}</h1>
-              <p className="text-[10px] sm:text-xs font-medium text-slate-400">{messages.length} messages</p>
+              <p className="text-[10px] sm:text-xs font-medium text-slate-400">{messages.filter(m => m.role === 'user').length} prompts</p>
             </div>
           </div>
-          <div className="flex gap-2 w-full sm:w-auto">
-            <button type="button" className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-3 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:shadow-sm" aria-label="Clear chat" onClick={() => { setMessages([]); setChatStarted(false); if (inputRef.current) { inputRef.current.style.height = 'auto'; inputRef.current.style.overflowY = 'hidden'; } }}>
-              <span className="material-symbols-outlined text-lg">delete_sweep</span>
-              <span className="hidden xs:inline">Clear</span>
-            </button>
-          </div>
+
         </div>
 
         <div ref={scrollRef} className={`flex-1 min-h-0 px-4 sm:px-8 py-6 sm:py-10 custom-scrollbar ${(messages.length > 0 || isTyping) ? 'overflow-y-auto' : 'overflow-hidden flex flex-col justify-center'}`}>
@@ -580,8 +572,8 @@ try {
                     })()}
                   </div>
                   {msg.references && msg.references.length > 0 && (() => {
-                    // BUG #25: Filter citations by relevance score — hide refs below 35% confidence
-                    const MIN_SCORE = 0.35;
+                    // Bug #25: Client-side guard — hide any refs below 50% relevance that slipped through backend filtering
+                    const MIN_SCORE = 0.50;
                     const visibleRefs = msg.references.filter(
                       ref => ref.relevanceScore == null || ref.relevanceScore >= MIN_SCORE
                     );
@@ -605,7 +597,7 @@ try {
                                 ref.downloadUrl,
                                 ref.fileId,
                               )}
-                              title={ref.excerpt ?? ref.fileName}
+                              title={ref.fileName}
                               aria-label={`Download source: ${ref.fileName}`}
                               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-colors ${
                                 hasLink
@@ -773,12 +765,6 @@ try {
         </div>
       </div>
 
-      {toast && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg bg-slate-800 text-white text-sm font-medium shadow-lg" role="status">
-          {toast}
-        </div>
-      )}
-
 {isPopupOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
           <div className="bg-white dark:bg-slate-800 p-6 rounded-lg shadow-lg w-[90%] max-w-md">
@@ -812,36 +798,32 @@ try {
       )}
       {deleteModalSession && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border border-slate-200 dark:border-slate-800 animate-in zoom-in-95 duration-200">
-            <div className="p-6 sm:p-8 text-center">
-              <div className="size-12 sm:size-16 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mx-auto mb-4 sm:mb-6">
-                <span className="material-symbols-outlined text-red-500 text-2xl sm:text-3xl">delete</span>
-              </div>
-              <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white mb-2">Delete Chat Session?</h3>
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                Are you sure you want to permanently delete <strong className="text-slate-700 dark:text-slate-300 break-words font-semibold">{deleteModalSession.name}</strong>? This action cannot be undone.
-              </p>
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 w-full max-w-sm shadow-2xl border border-slate-100 dark:border-slate-800 transform transition-all flex flex-col items-center text-center animate-in zoom-in-95 duration-200">
+            
+            <div className="w-16 h-16 rounded-full bg-red-50 dark:bg-red-900/20 flex items-center justify-center mb-5 ring-8 ring-red-50/50 dark:ring-red-900/10">
+              <span className="material-symbols-outlined text-red-500 text-3xl">delete</span>
             </div>
-            <div className="bg-slate-50 dark:bg-slate-800/50 p-4 sm:p-6 flex flex-col-reverse sm:flex-row gap-3 sm:justify-end border-t border-slate-100 dark:border-slate-800">
-              <button
-                type="button"
-                className="w-full sm:w-auto px-6 py-2.5 sm:py-2 text-sm font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+            
+            <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Delete Chat Session?</h3>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 px-2">
+              Are you sure you want to permanently delete <strong className="text-slate-700 dark:text-slate-300 break-words font-semibold">{deleteModalSession.name}</strong>? This action cannot be undone.
+            </p>
+
+            <div className="flex items-center gap-3 w-full">
+              <button 
                 onClick={() => setDeleteModalSession(null)}
+                className="flex-1 px-4 py-3 rounded-2xl font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 dark:text-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 transition-all active:scale-[0.98]"
                 disabled={deletingSessionId !== null}
               >
                 Cancel
               </button>
-              <button
-                type="button"
-                className="w-full sm:w-auto px-6 py-2.5 sm:py-2 text-sm font-bold text-white bg-red-600 rounded-xl hover:bg-red-700 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+              <button 
                 onClick={confirmDeleteSession}
                 disabled={deletingSessionId !== null}
+                className="flex-1 px-4 py-3 rounded-2xl font-bold text-white bg-red-500 hover:bg-red-600 hover:shadow-lg hover:shadow-red-500/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.98]"
               >
-                {deletingSessionId === deleteModalSession.id ? (
-                  <>
-                    <span className="material-symbols-outlined text-[18px] animate-spin">progress_activity</span>
-                    Deleting...
-                  </>
+                {deletingSessionId !== null ? (
+                  <span className="material-symbols-outlined text-lg animate-spin">refresh</span>
                 ) : (
                   'Delete'
                 )}

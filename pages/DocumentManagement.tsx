@@ -128,7 +128,7 @@ function DocumentManagement(): React.ReactElement {
     // Only clear error on manual refresh, not on background poll
     if (!isPolling) setError(null);
     try {
-      const result = await getFiles(p, PAGE_SIZE);
+      const result = await getFiles(1, 1000);
       if (!isMountedRef.current) return;
       setTotalCount(result.totalCount);
       setFiles((prev) => {
@@ -986,8 +986,10 @@ function DocumentManagement(): React.ReactElement {
             </div>
             
             <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Delete Document?</h3>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 px-2">
-              Are you sure you want to permanently delete <strong className="text-slate-700 dark:text-slate-300 break-words font-semibold">{deleteModalDoc.fileName}</strong>? This action cannot be undone.
+            <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 px-2 w-full">
+              Are you sure you want to permanently delete{' '}
+              <strong className="text-slate-700 dark:text-slate-300 font-semibold break-all">{deleteModalDoc.fileName}</strong>
+              ? This action cannot be undone.
             </p>
 
             <div className="flex items-center gap-3 w-full">
