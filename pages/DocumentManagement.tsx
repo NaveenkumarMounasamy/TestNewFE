@@ -854,7 +854,7 @@ function DocumentManagement(): React.ReactElement {
                           <div className="min-w-0">
                             <span
                               title={doc.fileName}
-                              className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate max-w-[140px] sm:max-w-[260px] block"
+                              className="tbl-cell-primary dark:text-white truncate max-w-[140px] sm:max-w-[260px] block"
                             >
                               {/* BUG #33: Display name without extension; extension shown in Type column. */}
                               {/* The desc.label (e.g. "Word Doc") is removed here — it was redundantly
@@ -870,7 +870,9 @@ function DocumentManagement(): React.ReactElement {
                           {doc.fileName.includes('.') ? doc.fileName.split('.').pop()?.toUpperCase() : 'FILE'}
                         </span>
                       </td>
-                      <td className="hidden md:table-cell px-4 sm:px-6 py-4 text-xs text-slate-400 font-mono">{formatSize(doc.size)}</td>
+                      <td className="hidden md:table-cell px-4 sm:px-6 py-4">
+                        <span className="tbl-cell-mono dark:text-slate-400">{formatSize(doc.size)}</span>
+                      </td>
                       <td className="px-4 sm:px-6 py-4">
                         <span className="flex flex-col gap-1 items-start">
                           <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[8px] sm:text-[9px] font-black uppercase tracking-widest ${doc.processingStatus === 2 ? 'bg-[#F0FDF4] text-[#16A34A] border border-green-100' : doc.processingStatus === 3 ? 'bg-red-50 text-red-700 border border-red-100' : 'bg-amber-50 text-amber-700 border border-amber-100'}`}>
@@ -887,7 +889,9 @@ function DocumentManagement(): React.ReactElement {
                           )}
                         </span>
                       </td>
-                      <td className="hidden lg:table-cell px-4 sm:px-6 py-4 text-xs font-semibold text-slate-400 tracking-tight">{formatDate(doc.uploadedAt)}</td>
+                      <td className="hidden lg:table-cell px-4 sm:px-6 py-4">
+                        <span className="tbl-cell-muted dark:text-slate-500">{formatDate(doc.uploadedAt)}</span>
+                      </td>
                       <td className="px-4 sm:px-6 py-4 text-right">
                         <div className="flex items-center justify-end gap-1">
                           {doc.processingStatus !== 0 && (

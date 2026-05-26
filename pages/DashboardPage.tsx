@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { feedbackIcon, feedbackColorClass, formatFeedbackLabel } from '../utils/feedbackFormatter';
+import { DASHBOARD_LABELS } from '../utils/dashboardLabels';
 import { ResponsiveContainer, Cell, PieChart, Pie, AreaChart, Area } from 'recharts';
 import { getChatSummary, getChatSummaryByTag } from '../services/dashboardApi';
 import type { DashboardData, OverallMetrics, AccuracyDistribution } from '../types/api';
@@ -112,12 +114,13 @@ function DashboardPage(): React.ReactElement {
           category: log.category || "-",
           confidence: Number(log.confidencePercentage || 0),
           source: log.source || "-",
+          // null = no feedback given — single canonical signal, UI applies no extra fallback
           feedback:
             log.feedback === 1
               ? "positive"
               : log.feedback === 0
                 ? "negative"
-                : "neutral"
+                : null,
         })),
       }));
 
@@ -762,14 +765,15 @@ function DashboardPage(): React.ReactElement {
                                 <div className="overflow-x-auto custom-scrollbar w-full">
                                   <div className="min-w-[1100px]">
                                     {/* Nested Header */}
+                                    {/* Column headers sourced from DASHBOARD_LABELS — single source of truth shared with the popup/modal */}
                                     <div className="grid grid-cols-[1.5fr_2.5fr_3fr_1fr_1fr_1.5fr_0.8fr] gap-4 px-6 py-3.5 text-[10px] font-black uppercase tracking-widest text-slate-500 bg-slate-50 border-b border-slate-200">
-                                      <div>User Name</div>
-                                      <div>Question</div>
-                                      <div>Response</div>
-                                      <div>Accuracy</div>
-                                      <div>Confidence</div>
-                                      <div>Source</div>
-                                      <div className="text-center">Feedback</div>
+                                      <div>{DASHBOARD_LABELS.USER_NAME}</div>
+                                      <div>{DASHBOARD_LABELS.QUESTION}</div>
+                                      <div>{DASHBOARD_LABELS.RESPONSE}</div>
+                                      <div>{DASHBOARD_LABELS.ACCURACY}</div>
+                                      <div>{DASHBOARD_LABELS.CONFIDENCE}</div>
+                                      <div>{DASHBOARD_LABELS.SOURCE}</div>
+                                      <div className="text-center">{DASHBOARD_LABELS.FEEDBACK}</div>
                                     </div>
 
                                     <div className="divide-y divide-slate-100">
@@ -791,17 +795,20 @@ function DashboardPage(): React.ReactElement {
                                               <div
                                                 key={index}
                                                 onClick={() => setSelectedLog(log)}
-                                                className="grid grid-cols-[1.5fr_2.5fr_3fr_1fr_1fr_1.5fr_0.8fr] gap-4 px-6 py-4 items-start text-sm hover:bg-slate-50/50 transition-colors cursor-pointer"
+                                                className="grid grid-cols-[1.5fr_2.5fr_3fr_1fr_1fr_1.5fr_0.8fr] gap-4 px-6 py-4 items-start hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors cursor-pointer"
                                               >
-                                                <div className="text-xs font-semibold text-slate-600 truncate" title={log.userId}>
+                                                {/* User Name — primary identifier column */}
+                                                <div className="tbl-cell-primary dark:text-slate-200 truncate" title={log.userId}>
                                                   {log.userId}
                                                 </div>
 
-                                                <div className="italic text-slate-700 text-[13px] leading-relaxed line-clamp-3" title={log.question}>
+                                                {/* Question — standard data cell, italic for readability */}
+                                                <div className="tbl-cell dark:text-slate-300 italic line-clamp-3" title={log.question}>
                                                   {log.question}
                                                 </div>
 
-                                                <div className="text-slate-600 text-[13px] leading-relaxed line-clamp-3" title={log.response}>
+                                                {/* Response — standard data cell */}
+                                                <div className="tbl-cell dark:text-slate-300 line-clamp-3" title={log.response}>
                                                   {log.response}
                                                 </div>
 
@@ -824,25 +831,21 @@ function DashboardPage(): React.ReactElement {
                                                   {log.confidence === 0 ? "-" : `${log.confidence}%`}
                                                 </div>
 
-                                                <div className="text-blue-600 text-xs font-medium pt-0.5 truncate" title={log.source}>
+                                                {/* Source — link/actionable cell */}
+                                                <div className="tbl-cell-link dark:text-blue-400 pt-0.5 truncate" title={log.source}>
                                                   {log.source}
                                                 </div>
 
                                                 <div className="flex justify-center pt-0.5">
-                                                  <span
-                                                    className={`material-symbols-outlined text-[18px] ${log.feedback === "negative"
-                                                        ? "text-red-500"
-                                                        : log.feedback === "positive"
-                                                          ? "text-emerald-500"
-                                                          : "text-slate-300"
-                                                      }`}
-                                                  >
-                                                    {log.feedback === "negative"
-                                                      ? "thumb_down"
-                                                      : log.feedback === "positive"
-                                                        ? "thumb_up"
-                                                        : "remove"}
-                                                  </span>
+                                                  {feedbackIcon(log.feedback) ? (
+                                                    <span
+                                                      className={`material-symbols-outlined text-[18px] ${feedbackColorClass(log.feedback)}`}
+                                                    >
+                                                      {feedbackIcon(log.feedback)}
+                                                    </span>
+                                                  ) : (
+                                                    <span className="text-slate-400 text-sm font-semibold">-</span>
+                                                  )}
                                                 </div>
                                               </div>
                                             ))}
@@ -931,11 +934,11 @@ function DashboardPage(): React.ReactElement {
                 </p>
               </div>
 
-              {/* Response */}
+              {/* Response — label sourced from DASHBOARD_LABELS.RESPONSE to match the table column header */}
               <div className="bg-white dark:bg-slate-800 rounded-xl p-5 border border-slate-200 dark:border-slate-700 shadow-sm">
                 <div className="flex items-center gap-2 mb-2">
                   <span className="material-symbols-outlined text-sm text-emerald-600 dark:text-emerald-400">auto_awesome</span>
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">AI Response</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{DASHBOARD_LABELS.RESPONSE}</span>
                 </div>
                 <p className="text-slate-700 dark:text-slate-300 leading-relaxed text-[14px] whitespace-pre-wrap">
                   {selectedLog.response}
@@ -966,12 +969,25 @@ function DashboardPage(): React.ReactElement {
                 <div className="flex flex-col gap-1 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800">
                   <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Feedback</span>
                   <div className="flex items-center gap-1.5 mt-0.5">
-                    <span className={`material-symbols-outlined text-[16px] ${selectedLog.feedback === "negative" ? "text-red-500" : selectedLog.feedback === "positive" ? "text-emerald-500" : "text-slate-400"}`}>
-                      {selectedLog.feedback === "negative" ? "thumb_down" : selectedLog.feedback === "positive" ? "thumb_up" : "remove"}
-                    </span>
-                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 capitalize">
-                      {selectedLog.feedback === "positive" ? "Positive" : selectedLog.feedback === "negative" ? "Negative" : "-"}
-                    </span>
+                    {/* Single conditional render — never shows both icon and "-" simultaneously.
+                        Root cause of QA bug (26/5): "remove" icon (renders as −) was shown
+                        beside the hard-coded "-" text, producing the visual "- -". */}
+                    {feedbackIcon(selectedLog.feedback) ? (
+                      <>
+                        <span
+                          className={`material-symbols-outlined text-[16px] ${feedbackColorClass(selectedLog.feedback)}`}
+                        >
+                          {feedbackIcon(selectedLog.feedback)}
+                        </span>
+                        <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 capitalize">
+                          {formatFeedbackLabel(selectedLog.feedback)}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        -
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>

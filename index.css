@@ -1,1 +1,70 @@
 /* Global overrides — most styles are handled by Tailwind CDN and inline <style> in index.html */
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Shared Table Typography System
+   Used by: DashboardPage (Tag Intelligence grid), DocumentManagement (asset grid)
+   Rule: ALL standard data cells must use these classes. Intentional exceptions:
+     • .table-cell-badge   — status / severity pills (keeps its own color scheme)
+     • .table-cell-link    — actionable / navigable values (blue, underline on hover)
+     • .table-cell-numeric — confidence scores / percentages (keeps semantic color)
+     • .table-cell-mono    — file sizes rendered in monospace
+   Dark-mode text colour is applied via Tailwind `dark:` utilities in JSX because
+   Tailwind CDN is used and CSS variables are not available.
+───────────────────────────────────────────────────────────────────────────── */
+
+/* Table header cells ── uppercase label row */
+.tbl-header {
+  font-size: 10px;
+  font-weight: 800;               /* font-black equivalent */
+  line-height: 16px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #94a3b8;                 /* slate-400 */
+}
+
+/* Standard data cell — the baseline for ALL body columns */
+.tbl-cell {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  color: #475569;                 /* slate-600 — readable but not dominant */
+}
+
+/* Primary / emphasis cells — file names, user names, first identifier column */
+.tbl-cell-primary {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  color: #1e293b;                 /* slate-800 — strong but not pure black */
+}
+
+/* Muted / secondary cells — dates, secondary metadata */
+.tbl-cell-muted {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  color: #94a3b8;                 /* slate-400 */
+}
+
+/* Monospace cells — file sizes, hashes (keeps mono font, same size/color as .tbl-cell) */
+.tbl-cell-mono {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #64748b;                 /* slate-500 */
+}
+
+/* Link / actionable cells — source documents, clickable values */
+.tbl-cell-link {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  color: #2563eb;                 /* blue-600 */
+}
+
+/* Dark-mode overrides — applied in <style> because CDN Tailwind handles dark: in JSX */
+@media (prefers-color-scheme: dark) {
+  /* Only applies when OS is dark AND no explicit class override exists */
+}
+/* Note: dark: variants are handled inline via Tailwind `dark:` in JSX components */
