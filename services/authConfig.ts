@@ -1,4 +1,4 @@
-import type { Configuration } from '@azure/msal-browser';
+import type { Configuration, RedirectRequest, SilentRequest } from '@azure/msal-browser';
 
 /**
  * Azure AD / Entra ID app registration (Application ID).
@@ -18,12 +18,19 @@ export const AZURE_TENANT_ID = (typeof import.meta !== 'undefined' && import.met
 
 /**
  * Scope(s) when acquiring token for the backend API.
- * e.g. api://<backend-app-id>/.default or api://<client-id>/.default if API is same app.
- * Leave empty to use only login scopes (backend may still accept the token if configured).
+ * e.g. api://<backend-app-id>/.default
  */
 export const AZURE_API_SCOPE = typeof import.meta !== 'undefined' && import.meta.env?.VITE_AZURE_API_SCOPE
   ? (import.meta.env.VITE_AZURE_API_SCOPE as string).trim()
   : '';
+
+/**
+ * domain_hint restricts the Microsoft login picker to organizational accounts only.
+ * Set VITE_AZURE_DOMAIN_HINT='' to allow personal accounts as well.
+ */
+export const AZURE_DOMAIN_HINT = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_AZURE_DOMAIN_HINT !== undefined
+  ? (import.meta.env.VITE_AZURE_DOMAIN_HINT as string)
+  : 'organizations') || 'organizations';
 
 export function isAzureAuthConfigured(): boolean {
   return Boolean(AZURE_CLIENT_ID);
@@ -38,7 +45,6 @@ function getRedirectUri(): string {
 /**
  * MSAL browser configuration for use with PublicClientApplication.
  * Only valid when isAzureAuthConfigured() is true.
- * Authority 'common' supports All Microsoft account users (organizational + personal).
  */
 export function getMsalConfig(): Configuration {
   const clientId = AZURE_CLIENT_ID;
@@ -62,17 +68,39 @@ export function getMsalConfig(): Configuration {
   };
 }
 
-/** Scopes to request at login (profile for name/email). */
-export const LOGIN_SCOPES = ['User.Read', 'openid', 'profile'];
+/** Core OpenID Connect + profile scopes for login. */
+export const LOGIN_SCOPES = ['User.Read', 'openid', 'profile', 'email'];
 
-/** Scopes to request when acquiring token for the backend API. */
+/** Scopes to request when acquiring token for API calls. */
 export function getApiScopes(): string[] {
   if (AZURE_API_SCOPE) return [AZURE_API_SCOPE];
   return [];
 }
 
-/** Scopes to use when acquiring token for API calls (API scope if set, else login scopes). */
+/** Combined scopes for token acquisition (API scope first if configured, else login scopes). */
 export function getTokenRequestScopes(): string[] {
   const api = getApiScopes();
   return api.length > 0 ? api : LOGIN_SCOPES;
+}
+
+/**
+ * Standard login redirect request.
+ * domain_hint='organizations' eliminates the personal account option in the picker.
+ */
+export function buildLoginRequest(): RedirectRequest {
+  return {
+    scopes: LOGIN_SCOPES,
+    ...(AZURE_DOMAIN_HINT ? { domainHint: AZURE_DOMAIN_HINT } : {}),
+  };
+}
+
+/**
+ * Silent token request for acquiring an API access token from cache.
+ */
+export function buildTokenRequest(account: import('@azure/msal-browser').AccountInfo): SilentRequest {
+  return {
+    scopes: getTokenRequestScopes(),
+    account,
+    ...(AZURE_DOMAIN_HINT ? { domainHint: AZURE_DOMAIN_HINT } : {}),
+  };
 }
