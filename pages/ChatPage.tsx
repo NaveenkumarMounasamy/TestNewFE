@@ -11,7 +11,7 @@ import {
   type SessionDisplay,
 } from '../services/chatHelpers';
 import { ApiError } from '../services/apiClient';
-import { Message } from '../types';
+import { Message, MessageReference } from '../types';
 import type { SendMessageResponse } from '../types/api';
 import type { ChatPipelineMeta } from '../types';
 import { GENERAL_PROMPTS, GENERAL_PROMPT_RESPONSES } from '../constants';
@@ -582,7 +582,7 @@ try {
                     // Bug #25 & Bug #64: Lowered MIN_SCORE from 0.50 to 0.10 to allow multi-part questions 
                     // (which dilute relevance scores) to still show their respective sources. Deduplicate by fileName.
                     const MIN_SCORE = 0.10;
-                    const uniqueRefs = Array.from(new Map(msg.references.map(r => [r.fileName, r])).values());
+                    const uniqueRefs = Array.from(new Map<string, MessageReference>(msg.references.map(r => [r.fileName, r])).values());
                     const visibleRefs = uniqueRefs.filter(
                       ref => ref.relevanceScore == null || ref.relevanceScore >= MIN_SCORE
                     );

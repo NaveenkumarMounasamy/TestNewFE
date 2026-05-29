@@ -59,11 +59,9 @@ export function getMsalConfig(): Configuration {
       authority,
       redirectUri: getRedirectUri(),
       postLogoutRedirectUri: getRedirectUri(),
-      navigateToLoginRequestUrl: true,
     },
     cache: {
       cacheLocation: 'sessionStorage',
-      storeAuthStateInCookie: true,
     },
   };
 }

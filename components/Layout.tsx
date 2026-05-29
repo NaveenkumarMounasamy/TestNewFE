@@ -25,7 +25,7 @@ function Layout({ user, isAdmin = false, onSignOut }: LayoutProps): React.ReactE
   const navigate = useNavigate();
 
   const path = location.pathname.replace(/^\//, '') || 'dashboard';
-  const currentPage: Page = (validPaths.has(path) ? path : 'dashboard') as Page;
+  const currentPage: Page = (validPaths.has(path as Page) ? path : 'dashboard') as Page;
 
   const goTo = (page: Page) => {
     navigate(`/${page}`);

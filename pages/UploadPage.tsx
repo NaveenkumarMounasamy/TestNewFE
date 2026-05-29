@@ -83,7 +83,7 @@ function UploadPage(): React.ReactElement {
   }, [processingCount]);
 
   const onFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const selected = Array.from(e.target.files || []);
+    const selected = Array.from(e.target.files || []) as File[];
     e.target.value = '';
     const tooLarge = selected.filter((f) => f.size > MAX_BYTES);
     const blocked = selected.filter((f) => f.size <= MAX_BYTES && isBlockedExtension(f.name));
