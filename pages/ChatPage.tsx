@@ -47,12 +47,33 @@ function buildPipelineFromResponse(res: SendMessageResponse): ChatPipelineMeta |
 function ChatPage(): React.ReactElement {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [sessionName, setSessionName] = useState<string>('New Session');
-  const [messages, setMessages] = useState<Message[]>([]);
+
+  const NEW_SESSION_ID = 'new-session';
+  const activeSessionKey = sessionId || NEW_SESSION_ID;
+  const [messagesBySession, setMessagesBySession] = useState<Record<string, Message[]>>({});
+  const [typingBySession, setTypingBySession] = useState<Record<string, boolean>>({});
+
+  const messages = messagesBySession[activeSessionKey] || [];
+  const isTyping = typingBySession[activeSessionKey] || false;
+  const chatStarted = messages.length > 0;
+
+  const setMessages = useCallback((updater: Message[] | ((prev: Message[]) => Message[]), targetSessionId?: string | null) => {
+    const key = targetSessionId || NEW_SESSION_ID;
+    setMessagesBySession((prev) => {
+      const prevMsgs = prev[key] || [];
+      const nextMsgs = typeof updater === 'function' ? updater(prevMsgs) : updater;
+      return { ...prev, [key]: nextMsgs };
+    });
+  }, []);
+
+  const setIsTyping = useCallback((isTypingVal: boolean, targetSessionId?: string | null) => {
+    const key = targetSessionId || NEW_SESSION_ID;
+    setTypingBySession((prev) => ({ ...prev, [key]: isTypingVal }));
+  }, []);
   const [sessions, setSessions] = useState<SessionDisplay[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
   const [inputValue, setInputValue] = useState('');
-  const [isTyping, setIsTyping] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [feedbackSubmitted, setFeedbackSubmitted] = useState<Set<string>>(new Set());
   const [newSessionLoading, setNewSessionLoading] = useState(false);
@@ -83,7 +104,6 @@ function ChatPage(): React.ReactElement {
         setSessionId(null);
         setSessionName('New Session');
         setMessages([]);
-        setChatStarted(false);
       }
       toast.success('Session deleted successfully');
       setDeleteModalSession(null);
@@ -99,7 +119,6 @@ function ChatPage(): React.ReactElement {
   const [feedbackReason, setFeedbackReason] = useState(''); // State for feedback reason
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null); // State for the selected message ID
   const [selectedPrompt, setSelectedPrompt] = useState<string | null>(null); // State for the selected prompt
-  const [chatStarted, setChatStarted] = useState(false);
   // Track which source-document references are being downloaded (key = `${msgId}:${refIdx}`)
   const [downloadingRef, setDownloadingRef] = useState<Set<string>>(new Set());
 
@@ -171,12 +190,10 @@ function ChatPage(): React.ReactElement {
       // Bug 51: Discard results if user switched sessions before this completed
       if (activeLoadId.current !== loadId) return;
       const loaded = list.flatMap(historyItemToMessage);
-      setMessages(loaded);
-      setChatStarted(loaded.length > 0);
+      setMessages(loaded, sid);
     } catch {
       if (activeLoadId.current !== loadId) return;
-      setMessages([]);
-      setChatStarted(false);
+      setMessages([], sid);
     }
   }, []);
 
@@ -225,17 +242,11 @@ function ChatPage(): React.ReactElement {
     }
     setSessionId(null);
     setSessionName('New Session');
-    setMessages([]);
-    setChatStarted(false);
+    setMessages([], null);
+    setIsTyping(false, null);
     setIsSidebarOpen(false);
     setNewSessionLoading(false);
   };
-
-  useEffect(() => {
-    if (messages.length > 0) {
-      setChatStarted(true);
-    }
-  }, [messages]);
 
   const handleSelectSession = (s: SessionDisplay) => {
     // Bug 51: Stamp a new load ID — any in-flight loadHistory call with the old ID is ignored
@@ -243,8 +254,8 @@ function ChatPage(): React.ReactElement {
     activeLoadId.current = loadId;
     setSessionId(s.id);
     setSessionName(s.name);
-    setMessages([]);
-    setChatStarted(false);
+    setMessages([], s.id);
+    setIsTyping(false, s.id);
     // Bug 58: Clear draft input when switching sessions to prevent state leakage
     setInputValue('');
     if (inputRef.current) {
@@ -266,23 +277,22 @@ function ChatPage(): React.ReactElement {
       timestamp: formatMessageTime(new Date().toISOString()),
     };
   
-    setMessages((prev) => [...prev, userMessage]);
+    // Record current sessionId closure for accurate background updates
+    const requestSessionId = sessionId;
+  
+    setMessages((prev) => [...prev, userMessage], requestSessionId);
     setInputValue('');
     if (inputRef.current) {
       inputRef.current.style.height = 'auto';
       inputRef.current.style.overflowY = 'hidden';
     }
-    setIsTyping(true);
+    setIsTyping(true, requestSessionId);
   
     // ✅ STEP 1: Check if message exists in local constants
     const normalizedText = text
     .toLowerCase()
     .replace(/[^\w\s]/gi, '')
     .trim();
-
-    if (!chatStarted) {
-      setChatStarted(true);
-    }
   
   const localResponse = GENERAL_PROMPT_RESPONSES[normalizedText];
 
@@ -295,8 +305,8 @@ function ChatPage(): React.ReactElement {
         timestamp: formatMessageTime(new Date().toISOString()),
       };
   
-      setMessages((prev) => [...prev, aiMessage]);
-      setIsTyping(false);
+      setMessages((prev) => [...prev, aiMessage], requestSessionId);
+      setIsTyping(false, requestSessionId);
       setSelectedPrompt(null);
 
       return; 
@@ -304,21 +314,38 @@ function ChatPage(): React.ReactElement {
   
     let activeSessionId = sessionId;
     const currentLoadId = activeLoadId.current;
+    let resolvedSessionId: string | null = null;
 
-try {
-  const res: SendMessageResponse = await apiSendMessage({
-    sessionId: activeSessionId,
-    message: text.slice(0, 4000),
-    streamResponse: true,
-  });
+  try {
+    const res: SendMessageResponse = await apiSendMessage({
+      sessionId: requestSessionId,
+      message: text.slice(0, 4000),
+      streamResponse: true,
+    });
+  
+    // We intentionally removed the activeLoadId guard for updating the local store
+    // because background queries should save their state in messagesBySession.
+    // If it's a new session, we need to handle the ID transition.
+    resolvedSessionId = res.sessionId;
+    
+    // If it was a new session, migrate state to the new session ID
+    if (!requestSessionId && resolvedSessionId) {
+       setMessagesBySession(prev => {
+         const msgs = prev[NEW_SESSION_ID] || [];
+         const { [NEW_SESSION_ID]: _, ...rest } = prev;
+         return { ...rest, [resolvedSessionId]: msgs };
+       });
+       setTypingBySession(prev => {
+         const { [NEW_SESSION_ID]: _, ...rest } = prev;
+         return { ...rest, [resolvedSessionId]: true };
+       });
+       // Only update active UI session if user hasn't switched away
+       if (activeLoadId.current === currentLoadId) {
+         setSessionId(resolvedSessionId);
+       }
+    }
 
-  if (activeLoadId.current !== currentLoadId) {
-    return;
-  }
-
-  setSessionId(res.sessionId);
-  // BUG #28: Always update session name when API provides one (not just on first message)
-  if (res.sessionName) {
+  if (res.sessionName && activeLoadId.current === currentLoadId) {
     setSessionName(res.sessionName);
   }
 
@@ -337,10 +364,9 @@ try {
     pipeline: buildPipelineFromResponse(res),
   };
 
-  setMessages((prev) => [...prev, aiMessage]);
+  setMessages((prev) => [...prev, aiMessage], resolvedSessionId || requestSessionId);
   loadSessions();
     } catch (e) {
-      if (activeLoadId.current !== currentLoadId) return;
       const fallback =
         e instanceof ApiError
           ? e.message
@@ -355,10 +381,13 @@ try {
           content: fallback,
           timestamp: 'Error',
         },
-      ]);
+      ], requestSessionId);
     } finally {
+      setIsTyping(false, requestSessionId);
+      if (resolvedSessionId && resolvedSessionId !== requestSessionId) {
+        setIsTyping(false, resolvedSessionId);
+      }
       if (activeLoadId.current === currentLoadId) {
-        setIsTyping(false);
         setSelectedPrompt(null);
       }
     }
