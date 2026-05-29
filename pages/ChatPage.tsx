@@ -60,7 +60,7 @@ function ChatPage(): React.ReactElement {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [deleteModalSession, setDeleteModalSession] = useState<SessionDisplay | null>(null);
   // Bug 51: Guard ref to discard late-arriving history from a previous session load
-  const activeLoadId = useRef<string | null>(null);
+  const activeLoadId = useRef<string | null>(`init-${Date.now()}`);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInputValue(e.target.value);
@@ -216,7 +216,7 @@ function ChatPage(): React.ReactElement {
     if (newSessionLoading) return;
     setNewSessionLoading(true);
     // Bug 51: Cancel any in-flight history load
-    activeLoadId.current = null;
+    activeLoadId.current = `new-${Date.now()}`;
     // Bug 58: Clear draft input when switching to new session
     setInputValue('');
     if (inputRef.current) {
@@ -303,6 +303,7 @@ function ChatPage(): React.ReactElement {
     }
   
     let activeSessionId = sessionId;
+    const currentLoadId = activeLoadId.current;
 
 try {
   const res: SendMessageResponse = await apiSendMessage({
@@ -310,6 +311,10 @@ try {
     message: text.slice(0, 4000),
     streamResponse: true,
   });
+
+  if (activeLoadId.current !== currentLoadId) {
+    return;
+  }
 
   setSessionId(res.sessionId);
   // BUG #28: Always update session name when API provides one (not just on first message)
@@ -335,6 +340,7 @@ try {
   setMessages((prev) => [...prev, aiMessage]);
   loadSessions();
     } catch (e) {
+      if (activeLoadId.current !== currentLoadId) return;
       const fallback =
         e instanceof ApiError
           ? e.message
@@ -351,9 +357,10 @@ try {
         },
       ]);
     } finally {
-      setIsTyping(false);
-      setSelectedPrompt(null);
-
+      if (activeLoadId.current === currentLoadId) {
+        setIsTyping(false);
+        setSelectedPrompt(null);
+      }
     }
   };
 
@@ -572,9 +579,11 @@ try {
                     })()}
                   </div>
                   {msg.references && msg.references.length > 0 && (() => {
-                    // Bug #25: Client-side guard — hide any refs below 50% relevance that slipped through backend filtering
-                    const MIN_SCORE = 0.50;
-                    const visibleRefs = msg.references.filter(
+                    // Bug #25 & Bug #64: Lowered MIN_SCORE from 0.50 to 0.10 to allow multi-part questions 
+                    // (which dilute relevance scores) to still show their respective sources. Deduplicate by fileName.
+                    const MIN_SCORE = 0.10;
+                    const uniqueRefs = Array.from(new Map(msg.references.map(r => [r.fileName, r])).values());
+                    const visibleRefs = uniqueRefs.filter(
                       ref => ref.relevanceScore == null || ref.relevanceScore >= MIN_SCORE
                     );
                     if (visibleRefs.length === 0) return null;

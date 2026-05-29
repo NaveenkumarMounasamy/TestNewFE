@@ -622,10 +622,11 @@ function DashboardPage(): React.ReactElement {
                 </h3>
                 <div className="flex items-center gap-3">
                   <div className="relative">
+                    <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none text-[18px]">filter_alt</span>
                     <select
                       value={sourceFilter}
                       onChange={(e) => setSourceFilter(e.target.value)}
-                      className="appearance-none pl-4 pr-10 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all cursor-pointer"
+                      className="appearance-none pl-10 pr-10 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all cursor-pointer"
                     >
                       <option value="All Results">All Sources</option>
                       <option value="Knowledge Base">Knowledge Base</option>
@@ -633,24 +634,19 @@ function DashboardPage(): React.ReactElement {
                       <option value="Conversations">Conversations</option>
                       <option value="External Sources">External Sources</option>
                     </select>
-                    <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none text-[20px]">
-                      expand_more
-                    </span>
                   </div>
 
                   <div className="relative">
+                    <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none text-[18px]">sort</span>
                     <select
                       value={sortOrder}
                       onChange={(e) => setSortOrder(e.target.value)}
-                      className="appearance-none pl-4 pr-10 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all cursor-pointer"
+                      className="appearance-none pl-10 pr-10 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all cursor-pointer"
                     >
                       <option value="Highest Score">Highest Score</option>
                       <option value="Lowest Score">Lowest Score</option>
                       <option value="Source Type">Source Grouping</option>
                     </select>
-                    <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none text-[20px]">
-                      sort
-                    </span>
                   </div>
                 </div>
               </div>
