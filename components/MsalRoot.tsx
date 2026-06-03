@@ -6,16 +6,41 @@ import { isAzureAuthConfigured } from '../services/authConfig';
 import { AppDummy } from '../App';
 import AppMsal from '../AppMsal';
 
+// ─── Auth Mode ────────────────────────────────────────────────────────────────
+// VITE_AUTH_MODE=MOCK  → bypass SSO, auto-login as admin@atheniq.dev (dev only)
+// VITE_AUTH_MODE=SSO   → normal MSAL flow
+// Unset                → MSAL if Azure creds present, otherwise dummy form login
+//
+// Production safety: appsettings.Production.json sets AllowHeaderAuthentication=false
+// so mock sessions are rejected by the API even if someone tries this in prod.
+const AUTH_MODE = (
+  typeof import.meta !== 'undefined'
+    ? (import.meta.env?.VITE_AUTH_MODE as string | undefined)
+    : undefined
+)?.toUpperCase() ?? '';
+
+export const IS_MOCK_MODE = AUTH_MODE === 'MOCK';
+
+if (IS_MOCK_MODE) {
+  // Visible in dev console so engineers know mock auth is active.
+  console.warn(
+    '%c[AthenIQ] ⚠ AUTH_MODE=MOCK — SSO bypassed. Auto-login as admin@atheniq.dev. ' +
+    'Never use in production.',
+    'color: orange; font-weight: bold;'
+  );
+}
+
 /**
- * When Azure is configured: initializes MSAL and wraps App with MsalProvider.
- * When not: renders AppDummy (dummy login flow).
+ * When Azure is configured and AUTH_MODE≠MOCK: initializes MSAL and wraps App with MsalProvider.
+ * When AUTH_MODE=MOCK or Azure not configured: renders AppDummy (handles auto-login).
  */
 export default function MsalRoot(): React.ReactElement {
   const [instance, setInstance] = useState<IPublicClientApplication | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isAzureAuthConfigured()) {
+    // Skip MSAL initialization entirely in MOCK mode.
+    if (IS_MOCK_MODE || !isAzureAuthConfigured()) {
       setInstance(null);
       return;
     }
@@ -42,7 +67,12 @@ export default function MsalRoot(): React.ReactElement {
     );
   }
 
-  if (isAzureAuthConfigured() && !instance) {
+  // MOCK mode or no Azure config → AppDummy handles auto-login.
+  if (IS_MOCK_MODE || !isAzureAuthConfigured()) {
+    return <AppDummy />;
+  }
+
+  if (!instance) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background-light dark:bg-background-dark">
         <div className="flex flex-col items-center gap-3">
@@ -53,13 +83,9 @@ export default function MsalRoot(): React.ReactElement {
     );
   }
 
-  if (instance) {
-    return (
-      <MsalProvider instance={instance}>
-        <AppMsal />
-      </MsalProvider>
-    );
-  }
-
-  return <AppDummy />;
+  return (
+    <MsalProvider instance={instance}>
+      <AppMsal />
+    </MsalProvider>
+  );
 }

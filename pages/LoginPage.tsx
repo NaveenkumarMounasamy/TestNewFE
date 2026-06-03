@@ -2,9 +2,10 @@ import React, { useState, MouseEvent } from 'react';
 import type { IPublicClientApplication } from '@azure/msal-browser';
 import { InteractionStatus } from '@azure/msal-browser';
 import { motion, AnimatePresence, useMotionValue, useSpring, useTransform, useMotionTemplate } from 'framer-motion';
-import { DEMO_LOGIN_EMAIL } from '../constants/auth';
+import { DEMO_LOGIN_EMAIL, ADMIN_TEST_EMAIL } from '../constants/auth';
 import { Icons } from '../constants';
 import { buildLoginRequest } from '../services/authConfig';
+import { IS_MOCK_MODE } from '../components/MsalRoot';
 
 interface LoginPageProps {
   onLogin: (user?: { name: string; avatar: string; role: string }) => void;
@@ -24,6 +25,17 @@ export default function LoginPage({ onLogin, useMsal = false, instance = null, i
   const validateEmail = (value: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 
   const handleSignIn = () => {
+    // AUTH_MODE=MOCK: clicking the SSO button auto-logins as admin@atheniq.dev.
+    // No Azure redirect — simulates a successful SSO response locally.
+    if (IS_MOCK_MODE) {
+      if (isSigningIn) return;
+      setIsSigningIn(true);
+      setTimeout(() => {
+        onLogin({ name: ADMIN_TEST_EMAIL, avatar: '', role: 'Admin (mock)' });
+      }, SSO_DELAY_MS);
+      return;
+    }
+
     if (useMsal && instance) {
       setIsSigningIn(true);
       instance.loginRedirect(buildLoginRequest()).catch(() => setIsSigningIn(false));
@@ -41,7 +53,9 @@ export default function LoginPage({ onLogin, useMsal = false, instance = null, i
     }, SSO_DELAY_MS);
   };
 
-  const loading = useMsal ? (isSigningIn || inProgress !== InteractionStatus.None) : isSigningIn;
+  const loading = IS_MOCK_MODE
+    ? isSigningIn
+    : useMsal ? (isSigningIn || inProgress !== InteractionStatus.None) : isSigningIn;
 
   // --- Cinematic animation variants ---
   const fadeUp = {
@@ -188,7 +202,8 @@ export default function LoginPage({ onLogin, useMsal = false, instance = null, i
                 </div>
 
                 <div className="w-full space-y-8">
-                  {useMsal ? (
+                  {/* Show SSO button in MOCK mode (simulates Microsoft login) or real MSAL mode */}
+                  {(IS_MOCK_MODE || useMsal) ? (
                     <motion.button
                       whileHover={{ scale: 1.02, y: -2 }}
                       whileTap={{ scale: 0.98 }}

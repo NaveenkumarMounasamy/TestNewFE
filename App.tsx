@@ -2,6 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { isAdminEmail } from './constants/auth';
 import { setAuthToken, setUserEmail, getAuthToken, getUserEmail } from './services/auth';
+import { IS_MOCK_MODE } from './components/MsalRoot';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import ChatPage from './pages/ChatPage';
@@ -80,6 +81,7 @@ export function AppDummy(): React.ReactElement {
     }
     navigate('/chat', { replace: true });
   }, [navigate]);
+
 
   const handleSignOut = useCallback(() => {
     setAuthToken(null);
