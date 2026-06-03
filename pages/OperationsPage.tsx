@@ -328,7 +328,7 @@ function OperationsPage(): React.ReactElement {
           <div className="flex items-center justify-between mb-4">
             <h3 className="font-bold text-slate-900 dark:text-white text-lg">Pending Review Queue</h3>
             <div className="text-xs font-bold bg-slate-100 dark:bg-slate-800 px-3 py-1 rounded-full text-slate-600 dark:text-slate-400">
-              {hitl.length} Items Require Attention
+              {(Array.isArray(hitl) ? hitl : []).length} Items Require Attention
             </div>
           </div>
           
@@ -337,7 +337,7 @@ function OperationsPage(): React.ReactElement {
               <div className="size-8 border-[3px] border-slate-200 border-t-indigo-600 rounded-full animate-spin"></div>
               <p className="text-sm font-semibold">Scanning AI intervention queues...</p>
             </div>
-          ) : hitl.length === 0 ? (
+          ) : (Array.isArray(hitl) ? hitl : []).length === 0 ? (
             <div className="p-16 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 border-dashed flex flex-col items-center justify-center text-slate-500 gap-3">
               <span className="material-symbols-outlined text-4xl text-emerald-500/50">verified</span>
               <p className="text-sm font-bold text-slate-700 dark:text-slate-300">Queue is Clear</p>
@@ -345,7 +345,7 @@ function OperationsPage(): React.ReactElement {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3">
-              {hitl.map((r) => (
+              {(Array.isArray(hitl) ? hitl : []).map((r) => (
                 <div 
                   key={r.id} 
                   onClick={() => setSelectedReview(r)}
@@ -412,7 +412,7 @@ function OperationsPage(): React.ReactElement {
               <h3 className="font-bold text-sm text-slate-900 dark:text-white">Governance Audit Trail</h3>
               <button className="text-xs font-bold text-indigo-600 hover:underline">View Full Registry</button>
             </div>
-            {govPending.length === 0 ? (
+            {(!Array.isArray(govPending) || govPending.length === 0) ? (
               <div className="p-12 text-center flex flex-col items-center gap-3 text-slate-500">
                 <span className="material-symbols-outlined text-3xl opacity-50">gavel</span>
                 <p className="text-sm font-semibold">No pending governance documents.</p>
@@ -457,10 +457,10 @@ function OperationsPage(): React.ReactElement {
                 <span className="material-symbols-outlined text-emerald-500 text-[18px]">tune</span>
                 Threshold Profiles
               </h3>
-              <span className="text-[10px] font-black uppercase bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded">{thresholds.length} Active</span>
+              <span className="text-[10px] font-black uppercase bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded">{(Array.isArray(thresholds) ? thresholds : []).length} Active</span>
             </div>
             <ul className="divide-y divide-slate-100 dark:divide-slate-800 p-2 max-h-[400px] overflow-y-auto custom-scrollbar">
-              {thresholds.length === 0 ? (
+              {(!Array.isArray(thresholds) || thresholds.length === 0) ? (
                 <div className="p-8 text-center text-slate-500 text-sm">No profiles found.</div>
               ) : thresholds.map((p, i) => (
                 <li key={p.id ?? i} className="p-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-lg flex items-center justify-between transition-colors cursor-pointer">
@@ -504,7 +504,7 @@ function OperationsPage(): React.ReactElement {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {probes.map((p) => (
+                {(Array.isArray(probes) ? probes : []).map((p) => (
                   <tr key={p.route} className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
                     <td className="px-5 py-3.5">
                       <span className="font-bold text-slate-800 dark:text-slate-200 text-sm block">{p.name}</span>

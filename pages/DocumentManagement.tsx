@@ -130,16 +130,17 @@ function DocumentManagement(): React.ReactElement {
     try {
       const result = await getFiles(1, 1000);
       if (!isMountedRef.current) return;
-      setTotalCount(result.totalCount);
+      setTotalCount(result.totalCount || 0);
       setFiles((prev) => {
-        const fetchedIds = new Set(result.items.map((x) => x.id));
+        const items = result.items || [];
+        const fetchedIds = new Set(items.map((x) => x.id));
         // Only merge optimistic (recently uploaded) items on page 1
         const missingOptimistic = (p === 1) ? prev.filter(
           (x) =>
             !fetchedIds.has(x.id) &&
             Date.now() - new Date(x.uploadedAt).getTime() < 2 * 60 * 1000
         ) : [];
-        return [...missingOptimistic, ...result.items].sort(
+        return [...missingOptimistic, ...items].sort(
           (a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
         );
       });
@@ -339,7 +340,7 @@ function DocumentManagement(): React.ReactElement {
           try {
             // Get latest status
             const result = await getFiles(1, 100);
-            const serverFiles = result.items;
+            const serverFiles = result.items || [];
             
             // Update grid
             setFiles((prev) => {

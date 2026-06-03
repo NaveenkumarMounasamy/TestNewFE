@@ -158,7 +158,8 @@ function DashboardPage(): React.ReactElement {
   }
 
   // ── Build Pie chart data from accuracyDistribution ──
-  function buildAccuracyData(d: AccuracyDistribution) {
+  function buildAccuracyData(d?: AccuracyDistribution) {
+    if (!d) return [];
     return [
       { name: 'Most Accurate', value: d.mostAccurate, color: '#21c45d' },
       { name: 'Moderately Accurate', value: d.moderatelyAccurate, color: '#14b8a5' },

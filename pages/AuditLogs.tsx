@@ -63,8 +63,8 @@ function AuditLogs(): React.ReactElement {
         actionFilter || undefined,
         entityFilter || undefined
       );
-      setLogs(result.items);
-      setTotalCount(result.totalCount);
+      setLogs(result.items || []);
+      setTotalCount(result.totalCount || 0);
       setTotalPages(Math.max(1, result.totalPages));
     } catch {
       setLogs([]);
@@ -107,6 +107,8 @@ function AuditLogs(): React.ReactElement {
     { label: 'AI Queries', value: '3,102', trend: 'Avg 129/hr', trendIcon: 'psychology', color: 'primary' },
     { label: 'Storage Synced', value: '1.2 TB', trend: '4m ago', trendIcon: 'sync', color: 'slate' },
   ];
+
+  const safeLogs = Array.isArray(logs) ? logs : [];
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 w-full overflow-x-hidden animate-in fade-in duration-500">
@@ -231,7 +233,7 @@ function AuditLogs(): React.ReactElement {
           </div>
         )}
         
-        {!loading && !error && logs.length === 0 && (
+        {!loading && !error && safeLogs.length === 0 && (
           <div className="p-16 text-center text-slate-500 flex flex-col items-center gap-3">
             <span className="material-symbols-outlined text-5xl text-slate-300">search_off</span>
             <p className="text-base font-semibold text-slate-700 dark:text-slate-300">No logs found</p>
@@ -239,7 +241,7 @@ function AuditLogs(): React.ReactElement {
           </div>
         )}
 
-        {!loading && !error && logs.length > 0 && (
+        {!loading && !error && safeLogs.length > 0 && (
           <div className="overflow-x-auto custom-scrollbar w-full flex-1">
             <table className="w-full text-left border-collapse min-w-[900px] sm:min-w-0">
               <thead>
@@ -252,7 +254,7 @@ function AuditLogs(): React.ReactElement {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {logs.map((log) => {
+                {safeLogs.map((log) => {
                   const { date, time } = formatLogTime(log.timestamp);
                   const displayUser = log.userEmail ?? 'System';
                   return (
@@ -308,7 +310,7 @@ function AuditLogs(): React.ReactElement {
         {/* Pagination Footer */}
         <div className="px-5 py-4 bg-slate-50 dark:bg-slate-900/80 border-t border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row items-center justify-between gap-4 mt-auto">
           <p className="text-xs font-medium text-slate-500">
-            Showing <span className="font-bold text-slate-900 dark:text-white">{logs.length}</span> of <span className="font-bold text-slate-900 dark:text-white">{totalCount}</span> logs
+            Showing <span className="font-bold text-slate-900 dark:text-white">{safeLogs.length}</span> of <span className="font-bold text-slate-900 dark:text-white">{totalCount}</span> logs
           </p>
           <div className="flex items-center gap-1.5">
             <button
