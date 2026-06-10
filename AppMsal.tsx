@@ -125,7 +125,7 @@ export default function AppMsal(): React.ReactElement {
           ) : showLogin ? (
             <Navigate to="/login" replace />
           ) : (
-            <Layout user={user} onSignOut={handleSignOut} />
+            <Layout user={user} isAdmin={isAdmin} onSignOut={handleSignOut} />
           )
         }
       >
