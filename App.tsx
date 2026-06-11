@@ -113,7 +113,10 @@ export function AppDummy(): React.ReactElement {
         }
       >
         <Route index element={<Navigate to="/chat" replace />} />
-        <Route path="dashboard" element={<DashboardPage />} />
+        <Route
+          path="dashboard"
+          element={isAdminEmail(user.name) ? <DashboardPage /> : <Navigate to="/chat" replace />}
+        />
         <Route path="chat" element={<ChatPage />} />
         <Route
           path="documents"

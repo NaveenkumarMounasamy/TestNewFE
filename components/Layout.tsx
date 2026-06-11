@@ -10,7 +10,7 @@ interface LayoutProps {
 }
 
 const ALL_NAV_ITEMS: { id: Page; label: string; icon: string; adminOnly?: boolean }[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+  { id: 'dashboard', label: 'Dashboard', icon: 'dashboard', adminOnly: true },
   { id: 'chat', label: 'Chat', icon: 'deployed_code' },
   { id: 'documents', label: 'Documents', icon: 'description', adminOnly: true },
   { id: 'audit', label: 'Audit', icon: 'history', adminOnly: true },
@@ -24,8 +24,9 @@ function Layout({ user, isAdmin = false, onSignOut }: LayoutProps): React.ReactE
   const location = useLocation();
   const navigate = useNavigate();
 
-  const path = location.pathname.replace(/^\//, '') || 'dashboard';
-  const currentPage: Page = (validPaths.has(path as Page) ? path : 'dashboard') as Page;
+  const defaultPage: Page = isAdmin ? 'dashboard' : 'chat';
+  const path = location.pathname.replace(/^\//, '') || defaultPage;
+  const currentPage: Page = (validPaths.has(path as Page) ? path : defaultPage) as Page;
 
   const goTo = (page: Page) => {
     navigate(`/${page}`);
@@ -42,7 +43,7 @@ function Layout({ user, isAdmin = false, onSignOut }: LayoutProps): React.ReactE
             <button
               type="button"
               className="flex items-center gap-2 cursor-pointer text-left"
-              onClick={() => goTo('dashboard')}
+              onClick={() => goTo(defaultPage)}
             >
               <img
                 src="/atheniq-logo.png"

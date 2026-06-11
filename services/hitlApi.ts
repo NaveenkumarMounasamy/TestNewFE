@@ -50,3 +50,11 @@ export async function getHitlReviewsBySession(sessionId: string, signal?: AbortS
     signal
   );
 }
+
+/** POST /api/hitl/golden */
+export async function createGoldenAnswer(
+  dto: { reviewId: string; overrideAnswer: string; topic: string; expirationMonths: number },
+  signal?: AbortSignal
+): Promise<any> {
+  return apiPost<any>('/api/hitl/golden', dto, signal);
+}

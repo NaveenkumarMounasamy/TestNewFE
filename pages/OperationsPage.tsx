@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { getGovernanceSummary, getGovernancePending } from '../services/governanceApi';
-import { getPendingHitlReviews } from '../services/hitlApi';
+import { getPendingHitlReviews, resolveHitlReview, createGoldenAnswer } from '../services/hitlApi';
 import { getAnalyticsPipelineSummary } from '../services/analyticsPipelineApi';
 import { getThresholdProfiles } from '../services/thresholdsApi';
 import { runIntegrationProbes, type IntegrationProbeResult } from '../services/integrationProbe';
@@ -41,27 +41,41 @@ function formatTriggerReason(reason: number | string): string {
 
 // ── Components ─────────────────────────────────────────────────────────────
 
-function HitlReviewDrawer({ review, onClose }: { review: HitlReviewDto; onClose: () => void }) {
+function HitlReviewDrawer({ review, onClose, onRefresh }: { review: HitlReviewDto; onClose: () => void; onRefresh: () => void }) {
+  const [topic, setTopic] = useState(review.originalQuery || '');
+  const [expirationMonths, setExpirationMonths] = useState<number>(6);
   const [overrideAnswer, setOverrideAnswer] = useState(review.overrideAnswer || '');
   const [notes, setNotes] = useState(review.resolutionNotes || '');
   const [saving, setSaving] = useState(false);
 
-  // Mock saving functionality
   const handleSave = async (resolution: 'Approve' | 'Reject' | 'Revise') => {
     setSaving(true);
-    setTimeout(() => {
-      setSaving(false);
-      alert(`HITL Review ${resolution} action simulated. Waiting for backend implementation.`);
-      onClose();
-    }, 800);
-  };
+    try {
+      if (resolution === 'Revise') {
+        // Create Golden Answer
+        await createGoldenAnswer({
+          reviewId: review.id,
+          overrideAnswer: overrideAnswer,
+          topic: topic,
+          expirationMonths: expirationMonths
+        });
+      }
+      
+      // Mark review as resolved
+      await resolveHitlReview(review.id, {
+        resolutionType: resolution,
+        overrideAnswer: resolution === 'Revise' ? overrideAnswer : null,
+        resolutionNotes: notes
+      });
 
-  let confidenceData = {};
-  try {
-    if (review.confidenceSnapshotJson) confidenceData = JSON.parse(review.confidenceSnapshotJson);
-  } catch (e) {
-    // Ignore
-  }
+      onRefresh();
+      onClose();
+    } catch (e: any) {
+      alert(`Error saving: ${e.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-[100] flex justify-end bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200" onClick={onClose}>
@@ -111,38 +125,7 @@ function HitlReviewDrawer({ review, onClose }: { review: HitlReviewDto; onClose:
               </div>
             </div>
 
-            <div className="bg-white dark:bg-slate-900 rounded-xl p-5 border border-slate-200 dark:border-slate-700 shadow-sm flex flex-col justify-center">
-              <div className="flex items-center gap-2 mb-2">
-                <span className="material-symbols-outlined text-sm text-slate-400">query_stats</span>
-                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Confidence Match</span>
-              </div>
-              <div className="flex items-end gap-2">
-                <span className="text-4xl font-extrabold tracking-tight text-slate-800 dark:text-slate-100">
-                  {((confidenceData as any)?.finalScore ?? 0) * 100}%
-                </span>
-              </div>
-              <div className="mt-3 flex flex-col gap-1.5 text-xs font-medium">
-                <div className="flex justify-between items-center text-slate-500">
-                  <span>Entity Match</span>
-                  <span className="text-slate-700 dark:text-slate-300">Low</span>
-                </div>
-                <div className="flex justify-between items-center text-slate-500">
-                  <span>Ambiguity</span>
-                  <span className="text-red-500 font-bold">High</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* AI Reasoning / Sources */}
-          <div className="bg-white dark:bg-slate-800/30 rounded-xl border border-slate-200 dark:border-slate-800 p-5">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
-              <span className="material-symbols-outlined text-emerald-600 text-[18px]">hub</span>
-              Semantic Intelligence Evaluation
-            </h3>
-            <pre className="text-xs text-slate-600 dark:text-slate-400 font-mono bg-slate-50 dark:bg-slate-900 p-4 rounded-lg border border-slate-100 dark:border-slate-800 overflow-x-auto whitespace-pre-wrap break-words">
-              {review.confidenceSnapshotJson ? JSON.stringify(confidenceData, null, 2) : 'No confidence snapshot available.'}
-            </pre>
+          {/* AI Reasoning / Sources Removed as per Redesign */}
           </div>
 
           {/* Admin Override Action */}
@@ -154,6 +137,17 @@ function HitlReviewDrawer({ review, onClose }: { review: HitlReviewDto; onClose:
             
             <div className="space-y-4">
               <div>
+                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1.5">Topic / Intent Phrase</label>
+                <input 
+                  type="text"
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  placeholder="The intent phrase that will trigger this answer..."
+                  className="w-full p-2.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all shadow-sm"
+                />
+              </div>
+
+              <div>
                 <label className="block text-[10px] font-black uppercase tracking-widest text-indigo-600/70 dark:text-indigo-400/70 mb-1.5">Approved Response (Golden Record)</label>
                 <textarea 
                   value={overrideAnswer}
@@ -163,15 +157,30 @@ function HitlReviewDrawer({ review, onClose }: { review: HitlReviewDto; onClose:
                 />
               </div>
               
-              <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1.5">Internal Governance Notes</label>
-                <input 
-                  type="text"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Reasoning for this override (optional)"
-                  className="w-full p-2.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all shadow-sm"
-                />
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1.5">Internal Governance Notes</label>
+                  <input 
+                    type="text"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Reasoning for this override (optional)"
+                    className="w-full p-2.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all shadow-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1.5">Expiration</label>
+                  <select
+                    value={expirationMonths}
+                    onChange={(e) => setExpirationMonths(Number(e.target.value))}
+                    className="w-full p-2.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all shadow-sm"
+                  >
+                    <option value={1}>1 Month</option>
+                    <option value={3}>3 Months</option>
+                    <option value={6}>6 Months</option>
+                    <option value={12}>1 Year</option>
+                  </select>
+                </div>
               </div>
             </div>
           </div>
@@ -201,7 +210,7 @@ function HitlReviewDrawer({ review, onClose }: { review: HitlReviewDto; onClose:
               className="px-5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors shadow-md shadow-indigo-600/20 disabled:opacity-50 flex items-center gap-2"
             >
               {saving ? <div className="size-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <span className="material-symbols-outlined text-[16px]">save</span>}
-              Save & Retrain
+              Save as Golden Answer
             </button>
           </div>
         </div>
@@ -527,9 +536,8 @@ function OperationsPage(): React.ReactElement {
         </div>
       )}
 
-      {/* Drawer Overlay */}
       {selectedReview && (
-        <HitlReviewDrawer review={selectedReview} onClose={() => setSelectedReview(null)} />
+        <HitlReviewDrawer review={selectedReview} onClose={() => setSelectedReview(null)} onRefresh={loadTab} />
       )}
 
     </div>

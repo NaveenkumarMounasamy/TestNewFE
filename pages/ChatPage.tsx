@@ -266,8 +266,8 @@ function ChatPage(): React.ReactElement {
     setIsSidebarOpen(false);
   };
 
-  const handleSend = async () => {
-    const text = inputValue.trim();
+  const handleSend = async (override?: { message: string; originalQuery?: string }) => {
+    const text = (override?.message ?? inputValue).trim();
     if (!text) return;
   
     const userMessage: Message = {
@@ -281,10 +281,14 @@ function ChatPage(): React.ReactElement {
     const requestSessionId = sessionId;
   
     setMessages((prev) => [...prev, userMessage], requestSessionId);
-    setInputValue('');
-    if (inputRef.current) {
-      inputRef.current.style.height = 'auto';
-      inputRef.current.style.overflowY = 'hidden';
+    if (!override) {
+      // Only clear the input box when the user typed manually.
+      // Clarification clicks don't use the input box at all.
+      setInputValue('');
+      if (inputRef.current) {
+        inputRef.current.style.height = 'auto';
+        inputRef.current.style.overflowY = 'hidden';
+      }
     }
     setIsTyping(true, requestSessionId);
   
@@ -321,6 +325,9 @@ function ChatPage(): React.ReactElement {
       sessionId: requestSessionId,
       message: text.slice(0, 4000),
       streamResponse: true,
+      // Pass the original query when this send was triggered by a clarification click,
+      // so the backend pipeline can compose an enriched query with full prior-turn context.
+      originalQuery: override?.originalQuery ?? null,
     });
   
     // We intentionally removed the activeLoadId guard for updating the local store
@@ -668,7 +675,10 @@ function ChatPage(): React.ReactElement {
                                 key={optIdx}
                                 type="button"
                                 className="group relative text-left bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-[#240A6B] dark:hover:border-purple-500 rounded-xl px-3.5 py-2 transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 focus:outline-none focus:ring-2 focus:ring-[#240A6B]/50 max-w-full overflow-hidden flex items-start gap-2"
-                                onClick={() => setInputValue(opt)}
+                                onClick={() => handleSend({
+                                  message: opt,
+                                  originalQuery: msg.pipeline?.originalQuery ?? undefined,
+                                })}
                                 aria-label={`Suggested question: ${opt}`}
                               >
                                 <span className="material-symbols-outlined text-[#240A6B] dark:text-purple-400 text-[16px] opacity-70 group-hover:opacity-100 transition-opacity mt-0.5 shrink-0">chat_bubble</span>

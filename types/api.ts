@@ -15,6 +15,9 @@ export interface SendMessageRequest {
   sessionId: string | null;
   message: string;
   streamResponse?: boolean;
+  /** Set when this message is a user's response to a clarification prompt.
+   *  Contains the original query that triggered the clarification options. */
+  originalQuery?: string | null;
 }
 
 /** DocumentReferenceDto: citation for RAG answer */
