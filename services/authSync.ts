@@ -105,9 +105,10 @@ export async function syncUserWithBackend(): Promise<UserProfile | null> {
     }
 
     try {
-      const profile = await fetchFromApi<UserProfile>('/api/auth/sync', 'POST');
-      _cachedProfile = profile;
-      return profile;
+      // const profile = await fetchFromApi<UserProfile>('/api/auth/sync', 'POST');
+      // _cachedProfile = profile;
+      // return profile;
+      return null;
     } catch (err) {
       console.error('[authSync] Failed to sync user with backend:', err);
       // Non-fatal: return null so the UI degrades gracefully.
@@ -130,9 +131,10 @@ export async function fetchUserProfile(): Promise<UserProfile | null> {
   if (isMockToken() || !getAuthToken()) return null;
 
   try {
-    const profile = await fetchFromApi<UserProfile>('/api/auth/me', 'GET');
-    _cachedProfile = profile;
-    return profile;
+    // const profile = await fetchFromApi<UserProfile>('/api/auth/me', 'GET');
+    // _cachedProfile = profile;
+    // return profile;
+    return null;
   } catch (err) {
     console.error('[authSync] Failed to fetch user profile:', err);
     return null;
