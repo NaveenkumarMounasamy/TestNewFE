@@ -28,6 +28,37 @@ export interface UserProfile {
   isAdmin: boolean;
 }
 
+/**
+ * Raw shape returned by the backend's UserProfileResponse DTO.
+ * Field names match the JSON camelCase serialization.
+ */
+interface BackendUserProfileResponse {
+  id: string;
+  email: string;
+  name: string;
+  roles: string;
+  tenantId: string | null;
+  avatarUrl: string | null;
+  lastLogin: string | null;
+  authProvider: string;
+  isAdmin: boolean;
+}
+
+function mapBackendProfile(raw: BackendUserProfileResponse): UserProfile {
+  return {
+    id:           raw.id,
+    email:        raw.email,
+    name:         raw.name,
+    roles:        raw.roles ?? 'User',
+    tenantId:     raw.tenantId ?? null,
+    avatarUrl:    raw.avatarUrl ?? null,
+    lastLogin:    raw.lastLogin ?? null,
+    authProvider: raw.authProvider ?? 'MicrosoftEntra',
+    // Trust the backend's computed isAdmin — it uses the Azure AD group mapping.
+    isAdmin:      raw.isAdmin ?? (raw.roles ?? '').toLowerCase().includes('admin'),
+  };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // In-memory profile cache (cleared on page reload — intentional)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -105,10 +136,10 @@ export async function syncUserWithBackend(): Promise<UserProfile | null> {
     }
 
     try {
-      // const profile = await fetchFromApi<UserProfile>('/api/auth/sync', 'POST');
-      // _cachedProfile = profile;
-      // return profile;
-      return null;
+      const raw = await fetchFromApi<BackendUserProfileResponse>('/api/auth/sync', 'POST');
+      const profile = mapBackendProfile(raw);
+      _cachedProfile = profile;
+      return profile;
     } catch (err) {
       console.error('[authSync] Failed to sync user with backend:', err);
       // Non-fatal: return null so the UI degrades gracefully.
@@ -131,10 +162,10 @@ export async function fetchUserProfile(): Promise<UserProfile | null> {
   if (isMockToken() || !getAuthToken()) return null;
 
   try {
-    // const profile = await fetchFromApi<UserProfile>('/api/auth/me', 'GET');
-    // _cachedProfile = profile;
-    // return profile;
-    return null;
+    const raw = await fetchFromApi<BackendUserProfileResponse>('/api/auth/me', 'GET');
+    const profile = mapBackendProfile(raw);
+    _cachedProfile = profile;
+    return profile;
   } catch (err) {
     console.error('[authSync] Failed to fetch user profile:', err);
     return null;

@@ -12,6 +12,7 @@ interface LayoutProps {
 const ALL_NAV_ITEMS: { id: Page; label: string; icon: string; adminOnly?: boolean }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard', adminOnly: true },
   { id: 'chat', label: 'Chat', icon: 'deployed_code' },
+  { id: 'users', label: 'Users', icon: 'group', adminOnly: true },
   { id: 'documents', label: 'Documents', icon: 'description', adminOnly: true },
   { id: 'audit', label: 'Audit', icon: 'history', adminOnly: true },
   { id: 'operations', label: 'Operations', icon: 'settings', adminOnly: true },

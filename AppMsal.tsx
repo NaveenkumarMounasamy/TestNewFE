@@ -11,6 +11,7 @@ import ChatPage from './pages/ChatPage';
 import DocumentManagement from './pages/DocumentManagement';
 import AuditLogs from './pages/AuditLogs';
 import OperationsPage from './pages/OperationsPage';
+import UsersPage from './pages/UsersPage';
 import Layout from './components/Layout';
 import RoleGuard from './components/RoleGuard';
 import UnauthorizedPage from './pages/UnauthorizedPage';
@@ -141,6 +142,11 @@ export default function AppMsal(): React.ReactElement {
         <Route path="audit" element={
           <RoleGuard allowed={['Admin']} isAdmin={isAdmin} serverProfile={serverProfile}>
             <AuditLogs />
+          </RoleGuard>
+        } />
+        <Route path="users" element={
+          <RoleGuard allowed={['Admin']} isAdmin={isAdmin} serverProfile={serverProfile}>
+            <UsersPage />
           </RoleGuard>
         } />
         <Route path="operations" element={

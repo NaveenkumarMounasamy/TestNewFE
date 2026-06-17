@@ -34,9 +34,12 @@ export default function RoleGuard({ allowed, isAdmin, serverProfile, children }:
     );
   }
 
+  // Use the backend-resolved isAdmin flag from the profile (set by Azure AD group mapping in C2).
+  // Fall back to the prop for components that don't pass a full profile.
+  const effectiveIsAdmin = serverProfile.isAdmin ?? isAdmin;
   const userRoles = (serverProfile.roles ?? 'User').toLowerCase();
   const hasAccess = allowed.some((role) => {
-    if (role.toLowerCase() === 'admin') return isAdmin;
+    if (role.toLowerCase() === 'admin') return effectiveIsAdmin;
     return userRoles.includes(role.toLowerCase());
   });
 

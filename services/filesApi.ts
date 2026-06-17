@@ -43,6 +43,16 @@ export async function getFiles(pageNumber = 1, pageSize = 10): Promise<Paginated
   return apiGet<PaginatedList<FileItem>>('/api/Files', { pageNumber, pageSize });
 }
 
+export interface StorageUsageResponse {
+  totalBytesUsed: number;
+  storageLimitBytes: number;
+}
+
+/** GET /api/Files/storage-usage */
+export async function getStorageUsage(): Promise<StorageUsageResponse> {
+  return apiGet<StorageUsageResponse>('/api/Files/storage-usage');
+}
+
 /**
  * POST /api/Files/upload - multipart/form-data, field name "file"
  *

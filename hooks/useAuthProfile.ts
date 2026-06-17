@@ -58,7 +58,9 @@ export function useAuthProfile(): AuthProfileState {
   return {
     profile,
     isLoading,
-    isAdmin:         roles.includes('admin'),
+    // Trust the backend-resolved isAdmin flag (from Azure AD group mapping in C2).
+    // Fall back to role string check for safety.
+    isAdmin:         profile?.isAdmin ?? roles.includes('admin'),
     isViewer:        roles.includes('viewer'),
     isAuthenticated: !!profile,
   };

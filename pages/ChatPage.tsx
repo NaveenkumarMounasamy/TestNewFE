@@ -1,6 +1,10 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuthProfile } from '../hooks/useAuthProfile';
+import { getUserEmail } from '../services/auth';
+import { isAdminEmail } from '../constants/auth';
 import { sendMessage as apiSendMessage, getChatHistory, getSessions, submitFeedback, deleteSession } from '../services/chatApi';
-import { downloadFile } from '../services/filesApi';
+import { downloadFile, getStorageUsage, type StorageUsageResponse } from '../services/filesApi';
 import {
   historyItemToMessage,
   sessionItemToDisplay,
@@ -9,6 +13,7 @@ import {
   formatConfidencePercent,
   isMandatoryHitlConfidence,
   type SessionDisplay,
+  formatBytes,
 } from '../services/chatHelpers';
 import { ApiError } from '../services/apiClient';
 import { Message, MessageReference } from '../types';
@@ -45,6 +50,11 @@ function buildPipelineFromResponse(res: SendMessageResponse): ChatPipelineMeta |
 }
 
 function ChatPage(): React.ReactElement {
+  const navigate = useNavigate();
+  const { isAdmin: isSsoAdmin } = useAuthProfile();
+  const email = getUserEmail();
+  const isAdmin = isSsoAdmin || isAdminEmail(email);
+
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [sessionName, setSessionName] = useState<string>('New Session');
 
@@ -82,6 +92,17 @@ function ChatPage(): React.ReactElement {
   const [deleteModalSession, setDeleteModalSession] = useState<SessionDisplay | null>(null);
   // Bug 51: Guard ref to discard late-arriving history from a previous session load
   const activeLoadId = useRef<string | null>(`init-${Date.now()}`);
+
+  const [storageUsage, setStorageUsage] = useState<StorageUsageResponse | null>(null);
+
+  const loadStorageUsage = useCallback(async () => {
+    try {
+      const usage = await getStorageUsage();
+      setStorageUsage(usage);
+    } catch (err) {
+      console.error('Failed to load storage usage', err);
+    }
+  }, []);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInputValue(e.target.value);
@@ -199,7 +220,8 @@ function ChatPage(): React.ReactElement {
 
   useEffect(() => {
     loadSessions();
-  }, [loadSessions]);
+    loadStorageUsage();
+  }, [loadSessions, loadStorageUsage]);
 
   // Poll if any session has the default "New Chat" name (waiting for async title generation)
   useEffect(() => {
@@ -541,14 +563,75 @@ function ChatPage(): React.ReactElement {
             </div>
           )}
         </div>
-        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 mt-4">
-          <div className="flex justify-between items-center mb-2">
-            <span className="text-[11px] font-bold text-slate-900 dark:text-white uppercase tracking-tight">Enterprise Storage</span>
+        <div className="pt-5 border-t border-slate-100 dark:border-slate-800 mt-4 px-1">
+          <div className="bg-[#F8F7FD] dark:bg-purple-950/15 border border-[#EBE8F6] dark:border-purple-900/30 rounded-2xl p-4 transition-all duration-300 hover:shadow-md hover:shadow-purple-500/5">
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[16px] text-[#240A6B] dark:text-purple-400 font-medium">database</span>
+                <span className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">Storage</span>
+              </div>
+              {isAdmin && (
+                <span className="bg-[#EBE8F6] dark:bg-purple-900/40 text-[#240A6B] dark:text-purple-300 text-[8px] font-black px-1.5 py-0.5 rounded-md uppercase tracking-wider">
+                  Admin
+                </span>
+              )}
+            </div>
+
+            {storageUsage ? (
+              <div className="space-y-3">
+                <div>
+                  <div className="flex items-baseline gap-1">
+                    <span className="text-xl font-black text-slate-900 dark:text-white tracking-tight">
+                      {formatBytes(storageUsage.totalBytesUsed).split(' ')[0]}
+                    </span>
+                    <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                      {formatBytes(storageUsage.totalBytesUsed).split(' ')[1] || 'Bytes'} Used
+                    </span>
+                  </div>
+                  {!isAdmin && (
+                    <p className="text-[9px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-widest mt-0.5">
+                      Active Enterprise Files
+                    </p>
+                  )}
+                </div>
+
+                {isAdmin && (
+                  <div className="space-y-2.5 pt-0.5">
+                    <div className="w-full bg-slate-200/50 dark:bg-purple-950/40 rounded-full h-2 overflow-hidden border border-slate-100 dark:border-purple-950/20">
+                      <div
+                        className="bg-gradient-to-r from-[#240A6B] to-[#4922B4] dark:from-purple-600 dark:to-indigo-500 h-full rounded-full transition-all duration-500 shadow-[0_1px_3px_rgba(0,0,0,0.1)]"
+                        style={{
+                          width: `${Math.min(
+                            Math.max((storageUsage.totalBytesUsed / storageUsage.storageLimitBytes) * 100, 0),
+                            100
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                    
+                    <div className="flex justify-between items-center text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                      <span>{Math.round((storageUsage.totalBytesUsed / storageUsage.storageLimitBytes) * 100)}% Capacity</span>
+                      <span>Max {formatBytes(storageUsage.storageLimitBytes)}</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => navigate('/documents')}
+                      className="w-full group mt-1 bg-white hover:bg-[#240A6B] dark:bg-slate-900 dark:hover:bg-purple-600 text-[#240A6B] hover:text-white dark:text-purple-400 dark:hover:text-white border border-[#E5E1F4] dark:border-purple-900/30 hover:border-transparent rounded-xl py-2 px-3 text-[10px] font-black transition-all duration-200 flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98]"
+                    >
+                      <span>Manage Storage</span>
+                      <span className="material-symbols-outlined text-[12px] transition-transform duration-200 group-hover:translate-x-0.5">arrow_forward</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2 mt-1">
+                <div className="h-5 bg-slate-200/40 dark:bg-purple-950/30 rounded-lg w-24 animate-pulse" />
+                <div className="h-2.5 bg-slate-200/40 dark:bg-purple-950/30 rounded-full w-full animate-pulse" />
+              </div>
+            )}
           </div>
-          <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-            <div className="bg-[#240A6B] h-full rounded-full w-[65%]" />
-          </div>
-          <p className="text-[10px] font-bold text-slate-500 mt-2 uppercase tracking-wide">6.5 GB of 10 GB Used</p>
         </div>
       </aside>
 

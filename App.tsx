@@ -9,6 +9,7 @@ import ChatPage from './pages/ChatPage';
 import DocumentManagement from './pages/DocumentManagement';
 import AuditLogs from './pages/AuditLogs';
 import OperationsPage from './pages/OperationsPage';
+import UsersPage from './pages/UsersPage';
 import Layout from './components/Layout';
 
 const USER_PLACEHOLDER = { name: 'User', avatar: '', role: '' };
@@ -125,6 +126,10 @@ export function AppDummy(): React.ReactElement {
         <Route
           path="audit"
           element={isAdminEmail(user.name) ? <AuditLogs /> : <Navigate to="/dashboard" replace />}
+        />
+        <Route
+          path="users"
+          element={isAdminEmail(user.name) ? <UsersPage /> : <Navigate to="/dashboard" replace />}
         />
         <Route
           path="operations"

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getFiles, deleteFile, uploadFile, bulkDownloadFiles, downloadFile, getFileDownloadUrl, isAllowedUploadFileName } from '../services/filesApi';
+import { getFiles, deleteFile, uploadFile, bulkDownloadFiles, downloadFile, getFileDownloadUrl, isAllowedUploadFileName, getStorageUsage, type StorageUsageResponse } from '../services/filesApi';
 import { ApiError, formatApiErrorBody, isUsingDevProxy } from '../services/apiClient';
 import { getUserEmail } from '../services/auth';
 import { toast } from '../services/toast';
@@ -32,8 +32,34 @@ function formatDate(iso: string): string {
   }
 }
 
-const PROCESSING_STATUS_LABEL: Record<ProcessingStatus, string> = { 0: 'Pending', 1: 'Processing', 2: 'Completed', 3: 'Failed', 4: 'Processing', 5: 'Processing' };
-const STATUS_FROM_API: Record<number, UploadStatus> = { 0: 'Pending', 1: 'Processing', 2: 'Completed', 3: 'Failed', 4: 'Processing', 5: 'Processing' };
+const PROCESSING_STATUS_LABEL: Record<string | number, string> = { 
+  0: 'Pending', 
+  1: 'Processing', 
+  2: 'Completed', 
+  3: 'Failed', 
+  4: 'Processing', 
+  5: 'Processing',
+  'Pending': 'Pending',
+  'Processing': 'Processing',
+  'Completed': 'Completed',
+  'Failed': 'Failed',
+  'BlobStored': 'Processing',
+  'Indexing': 'Processing'
+};
+const STATUS_FROM_API: Record<string | number, UploadStatus> = { 
+  0: 'Pending', 
+  1: 'Processing', 
+  2: 'Completed', 
+  3: 'Failed', 
+  4: 'Processing', 
+  5: 'Processing',
+  'Pending': 'Pending',
+  'Processing': 'Processing',
+  'Completed': 'Completed',
+  'Failed': 'Failed',
+  'BlobStored': 'Processing',
+  'Indexing': 'Processing'
+};
 
 function uploadErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
@@ -61,6 +87,7 @@ function DocumentManagement(): React.ReactElement {
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<FileItem[]>([]);
+  const [storageUsage, setStorageUsage] = useState<StorageUsageResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -128,8 +155,15 @@ function DocumentManagement(): React.ReactElement {
     // Only clear error on manual refresh, not on background poll
     if (!isPolling) setError(null);
     try {
-      const result = await getFiles(1, 1000);
+      const [result, usage] = await Promise.all([
+        getFiles(1, 1000),
+        getStorageUsage().catch(err => {
+          console.error('Failed to load storage usage', err);
+          return null;
+        })
+      ]);
       if (!isMountedRef.current) return;
+      if (usage) setStorageUsage(usage);
       setTotalCount(result.totalCount || 0);
       setFiles((prev) => {
         const items = result.items || [];
@@ -354,10 +388,10 @@ function DocumentManagement(): React.ReactElement {
             for (const fid of Array.from(processingSet)) {
               const match = serverFiles.find(f => f.id === fid);
               if (match) {
-                if (match.processingStatus === 2) {
+                if (match.processingStatus === 2 || match.processingStatus === 'Completed') {
                   completed++;
                   processingSet.delete(fid);
-                } else if (match.processingStatus === 3) {
+                } else if (match.processingStatus === 3 || match.processingStatus === 'Failed') {
                   failed++;
                   processingSet.delete(fid);
                 }
@@ -377,6 +411,9 @@ function DocumentManagement(): React.ReactElement {
           }
           
           setPendingFiles(prev => prev.filter(f => !pendingLocalIds.includes(f.id)));
+          void getStorageUsage().then(usage => {
+            if (isMountedRef.current && usage) setStorageUsage(usage);
+          }).catch(() => {});
         }
       } else if (isMountedRef.current) {
         // All uploads failed before reaching processing phase
@@ -407,6 +444,9 @@ function DocumentManagement(): React.ReactElement {
       setFiles((prev) => prev.filter((f) => f.id !== deleteModalDoc.id));
       toast.success('File deleted successfully');
       setDeleteModalDoc(null);
+      void getStorageUsage().then(usage => {
+        if (isMountedRef.current && usage) setStorageUsage(usage);
+      }).catch(() => {});
     } catch (err) {
       toast.error('Failed to delete file');
     } finally {
@@ -507,7 +547,7 @@ function DocumentManagement(): React.ReactElement {
   // Stable ref for whether any grid file needs polling — avoids restarting the interval
   // every time files array changes (which would cause a polling storm)
   const hasProcessingFilesRef = useRef(false);
-  hasProcessingFilesRef.current = files.some((f) => f.processingStatus === 0 || f.processingStatus === 1);
+  hasProcessingFilesRef.current = files.some((f) => !['Completed', 'Failed', 2, 3].includes(f.processingStatus));
 
   useEffect(() => {
     // Interval is created ONCE and reads the ref on each tick — no interval storm
@@ -520,7 +560,11 @@ function DocumentManagement(): React.ReactElement {
   }, [loadFiles]);
 
   const totalSize = files.reduce((acc, f) => acc + f.size, 0);
-  const completedCount = files.filter((f) => f.processingStatus === 2).length;
+  const completedCount = files.filter((f) => f.processingStatus === 2 || f.processingStatus === 'Completed').length;
+
+  const totalBytesUsed = storageUsage ? storageUsage.totalBytesUsed : totalSize;
+  const limitBytes = storageUsage ? storageUsage.storageLimitBytes : (100 * 1024 * 1024);
+  const progressWidth = limitBytes > 0 ? Math.min(100, (totalBytesUsed / limitBytes) * 100) : 0;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-10 w-full overflow-x-hidden">
@@ -582,10 +626,10 @@ function DocumentManagement(): React.ReactElement {
           <div className="relative z-10 mt-6">
             <div className="flex justify-between text-[10px] font-bold mb-2">
               <span className="opacity-70 uppercase tracking-widest">Storage</span>
-              <span>{formatSize(totalSize)}</span>
+              <span>{formatSize(totalBytesUsed)} of {formatSize(limitBytes)}</span>
             </div>
             <div className="w-full bg-white/20 h-2 rounded-full overflow-hidden">
-              <div className="bg-white h-full rounded-full" style={{ width: `${Math.min(100, (totalSize / (100 * 1024 * 1024)) * 100)}%` }} />
+              <div className="bg-white h-full rounded-full" style={{ width: `${progressWidth}%` }} />
             </div>
           </div>
           <div className="absolute top-[-10%] right-[-10%] size-24 sm:size-32 bg-white/10 blur-3xl rounded-full" />
@@ -876,8 +920,8 @@ function DocumentManagement(): React.ReactElement {
                       </td>
                       <td className="px-4 sm:px-6 py-4">
                         <span className="flex flex-col gap-1 items-start">
-                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[8px] sm:text-[9px] font-black uppercase tracking-widest ${doc.processingStatus === 2 ? 'bg-[#F0FDF4] text-[#16A34A] border border-green-100' : doc.processingStatus === 3 ? 'bg-red-50 text-red-700 border border-red-100' : 'bg-amber-50 text-amber-700 border border-amber-100'}`}>
-                            <span className={`w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full ${doc.processingStatus === 2 ? 'bg-[#16A34A]' : doc.processingStatus === 3 ? 'bg-red-500' : 'bg-amber-500'}`} />
+                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[8px] sm:text-[9px] font-black uppercase tracking-widest ${(doc.processingStatus === 2 || doc.processingStatus === 'Completed') ? 'bg-[#F0FDF4] text-[#16A34A] border border-green-100' : (doc.processingStatus === 3 || doc.processingStatus === 'Failed') ? 'bg-red-50 text-red-700 border border-red-100' : 'bg-amber-50 text-amber-700 border border-amber-100'}`}>
+                            <span className={`w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full ${(doc.processingStatus === 2 || doc.processingStatus === 'Completed') ? 'bg-[#16A34A]' : (doc.processingStatus === 3 || doc.processingStatus === 'Failed') ? 'bg-red-500' : 'bg-amber-500'}`} />
                             {/* BUG #34: Status always shows the primary label only (e.g. "Completed").
                                 The previous "· stored" suffix was confusing — it appeared as
                                 "Completed · stored" and users read it as "Completed Stored".
@@ -885,7 +929,7 @@ function DocumentManagement(): React.ReactElement {
                                 detail and must not appear in the user-facing status column. */}
                             {PROCESSING_STATUS_LABEL[doc.processingStatus]}
                           </span>
-                          {doc.processingStatus === 3 && doc.errorMessage && (
+                          {(doc.processingStatus === 3 || doc.processingStatus === 'Failed') && doc.errorMessage && (
                             <span className="text-[10px] text-red-500/80 font-medium max-w-[200px] leading-tight break-words">{doc.errorMessage}</span>
                           )}
                         </span>
@@ -895,7 +939,7 @@ function DocumentManagement(): React.ReactElement {
                       </td>
                       <td className="px-4 sm:px-6 py-4 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          {doc.processingStatus !== 0 && (
+                          {doc.processingStatus !== 0 && doc.processingStatus !== 'Pending' && (
                             <button
                               type="button"
                               title="Download"

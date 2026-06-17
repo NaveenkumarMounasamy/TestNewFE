@@ -2,7 +2,7 @@
 
 import type { RulesDecisionType } from './types/api';
 
-export type Page = 'login' | 'dashboard' | 'chat' | 'documents' | 'audit' | 'operations' | 'intelligence';
+export type Page = 'login' | 'dashboard' | 'chat' | 'documents' | 'audit' | 'operations' | 'intelligence' | 'users';
 
 export interface Document {
   id: string;

@@ -35,11 +35,11 @@ export async function getSentiment(days = 30): Promise<SentimentResponse> {
 
 /** GET /api/Dashboard/chat-summary */
 export async function getChatSummary(fromDate: string, toDate: string): Promise<DashboardData> {
-  return apiGet<DashboardData>('/api/Dashboard/chat-summary', { fromDate, toDate });
+  return apiGet<DashboardData>('/api/Dashboard/chat-summary', { fromDate, toDate, _: Date.now() });
 }
 
 export async function getChatSummaryByTag(fromDate: string, toDate: string, sourceFilter?: string): Promise<DashboardData> {
-  const params: any = { fromDate, toDate };
+  const params: any = { fromDate, toDate, _: Date.now() };
   if (sourceFilter && sourceFilter !== 'All Results') {
     params.sourceFilter = sourceFilter;
   }

@@ -111,7 +111,7 @@ export interface SubmitFeedbackRequest {
 
 // ---- Files API (/api/Files) ----
 /** ProcessingStatus: 0 Pending, 1 Processing, 2 Completed, 3 Failed, 4 BlobStored, 5 Indexing */
-export type ProcessingStatus = 0 | 1 | 2 | 3 | 4 | 5;
+export type ProcessingStatus = 0 | 1 | 2 | 3 | 4 | 5 | 'Pending' | 'Processing' | 'Completed' | 'Failed' | 'BlobStored' | 'Indexing';
 
 export interface FileItem {
   id: string;
@@ -177,6 +177,10 @@ export interface AdminUserDto {
   id: string;
   email: string;
   name: string;
+  roles?: string | null;
+  lastLogin?: string | null;
+  isDisabled?: boolean;
+  avatarUrl?: string | null;
   createdAt: string;
   totalChats: number;
   totalFiles: number;
@@ -209,12 +213,25 @@ export interface DocumentGovernanceDto {
   id: string;
   documentId: string;
   fileName: string;
-  approvalStatus?: number;
   title?: string;
+  approvalStatus?: number;
   domain?: string;
-  rejectionReason?: string | null;
+  topic?: string;
+  sourceType?: string;
+  authorityLevel?: number;
+  regions?: string;
+  applicableRoles?: string;
+  version?: string;
+  ownerTeam?: string;
   expiresAt?: string | null;
+  approvedAt?: string | null;
+  approvedByUserId?: string | null;
+  approvalNotes?: string | null;
+  rejectionReason?: string | null;
+  submittedByUserId?: string;
+  isIndexSynced?: boolean;
   createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface SubmitDocumentGovernanceDto {
@@ -245,10 +262,24 @@ export interface RejectDocumentDto {
 // ---- Thresholds (/api/thresholds) — JWT ----
 export interface ThresholdProfileDto {
   id?: string;
-  domain?: string;
-  minIntentConfidence?: number;
+  profileName?: string;
+  description?: string;
+  domain?: number | string;
+  answerMinIntentConfidence?: number;
+  answerMaxAmbiguityScore?: number;
+  answerMinAnswerabilityScore?: number;
+  cautionMinIntentConfidence?: number;
+  cautionMaxIntentConfidence?: number;
+  clarifyMaxIntentConfidence?: number;
+  clarifyMinAmbiguityScore?: number;
+  hitlMinRiskLevel?: number | string;
+  hitlMaxIntentConfidence?: number;
+  isDefault?: boolean;
+  isActive?: boolean;
   isArchived?: boolean;
   version?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 // ---- Analytics enterprise (/api/analytics) — JWT ----

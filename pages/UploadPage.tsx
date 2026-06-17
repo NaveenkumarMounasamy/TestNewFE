@@ -70,7 +70,18 @@ function UploadPage(): React.ReactElement {
             if (!f.fileId || f.status !== 'Processing') return f;
             const updated = list.find((x) => x.id === f.fileId);
             if (!updated) return f;
-            const statusMap: Record<number, UploadStatus> = { 0: 'Pending', 1: 'Processing', 2: 'Completed', 3: 'Failed' };
+            const statusMap: Record<string | number, UploadStatus> = {
+              0: 'Pending',
+              1: 'Processing',
+              2: 'Completed',
+              3: 'Failed',
+              'Pending': 'Pending',
+              'Processing': 'Processing',
+              'Completed': 'Completed',
+              'Failed': 'Failed',
+              'BlobStored': 'Processing',
+              'Indexing': 'Processing'
+            };
             const newStatus = statusMap[updated.processingStatus] ?? f.status;
             return { ...f, status: newStatus, progress: newStatus === 'Completed' ? 100 : f.progress };
           })
