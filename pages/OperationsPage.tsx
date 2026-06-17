@@ -1306,6 +1306,86 @@ function OperationsPage(): React.ReactElement {
   const [probes, setProbes] = useState<IntegrationProbeResult[]>([]);
   const [probeMeta, setProbeMeta] = useState<{ baseUrl: string; passed: number; failed: number } | null>(null);
 
+  // Timezone-aware local today string
+  const localToday = React.useMemo(() => {
+    const now = new Date();
+    const offset = now.getTimezoneOffset() * 60000;
+    return new Date(now.getTime() - offset).toISOString().split('T')[0];
+  }, []);
+
+  const getPresetDates = useCallback((p: string) => {
+    const now = new Date();
+    const fmt = (d: Date) => {
+      const offset = d.getTimezoneOffset() * 60000;
+      return new Date(d.getTime() - offset).toISOString().split("T")[0];
+    };
+    
+    if (p === '24h') {
+      const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      return { from: fmt(yesterday), to: fmt(now) };
+    }
+    if (p === '7d') {
+      const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      return { from: fmt(sevenDaysAgo), to: fmt(now) };
+    }
+    if (p === '30d') {
+      const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+      return { from: fmt(thirtyDaysAgo), to: fmt(now) };
+    }
+    // Default to first of month
+    const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    return { from: fmt(firstOfMonth), to: fmt(now) };
+  }, []);
+
+  const toLocalISO = useCallback((dateStr: string, isEnd: boolean) => {
+    if (!dateStr) return dateStr;
+    const parts = dateStr.split('-');
+    if (parts.length !== 3) return dateStr;
+    
+    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    if (isNaN(d.getTime())) return dateStr;
+
+    if (isEnd) {
+      d.setHours(23, 59, 59, 999);
+    } else {
+      d.setHours(0, 0, 0, 0);
+    }
+
+    const offset = d.getTimezoneOffset();
+    const sign = offset > 0 ? '-' : '+';
+    const absOffset = Math.abs(offset);
+    const hours = String(Math.floor(absOffset / 60)).padStart(2, '0');
+    const minutes = String(absOffset % 60).padStart(2, '0');
+    
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${sign}${hours}:${minutes}`;
+  }, []);
+
+  const [datePreset, setDatePreset] = useState<string>('30d');
+  const [analyticsFrom, setAnalyticsFrom] = useState<string>(() => getPresetDates('30d').from);
+  const [analyticsTo, setAnalyticsTo] = useState<string>(() => getPresetDates('30d').to);
+
+  const handlePresetChange = (newPreset: string) => {
+    setDatePreset(newPreset);
+    if (newPreset !== 'custom') {
+      const dates = getPresetDates(newPreset);
+      setAnalyticsFrom(dates.from);
+      setAnalyticsTo(dates.to);
+    }
+  };
+
+  const handleDateChange = (type: 'from' | 'to', val: string) => {
+    setDatePreset('custom');
+    if (type === 'from') {
+      setAnalyticsFrom(val);
+      if (val && analyticsTo && val > analyticsTo) {
+        setAnalyticsTo(val);
+      }
+    } else {
+      setAnalyticsTo(val);
+    }
+  };
+
   const loadTab = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -1322,7 +1402,11 @@ function OperationsPage(): React.ReactElement {
         setGovPending(pending);
         setGovExpiring(expiring);
       } else if (tab === 'analytics') {
-        const [pipe, profs] = await Promise.all([getAnalyticsPipelineSummary(), getThresholdProfiles()]);
+        const params = {
+          from: toLocalISO(analyticsFrom, false),
+          to: toLocalISO(analyticsTo, true)
+        };
+        const [pipe, profs] = await Promise.all([getAnalyticsPipelineSummary(params), getThresholdProfiles()]);
         setPipeline(pipe);
         setThresholds(profs);
       } else {
@@ -1335,7 +1419,7 @@ function OperationsPage(): React.ReactElement {
     } finally {
       setLoading(false);
     }
-  }, [tab]);
+  }, [tab, analyticsFrom, analyticsTo, toLocalISO]);
 
   useEffect(() => {
     loadTab();
@@ -1650,8 +1734,61 @@ function OperationsPage(): React.ReactElement {
       )}
 
       {/* ── Analytics/Thresholds Tab ── */}
+      {tab === 'analytics' && loading && (
+        <div className="p-16 flex flex-col items-center justify-center text-slate-500 gap-4">
+          <div className="size-8 border-[3px] border-slate-200 border-t-indigo-600 rounded-full animate-spin"></div>
+          <p className="text-sm font-semibold">Loading pipeline telemetry data...</p>
+        </div>
+      )}
+
       {tab === 'analytics' && !loading && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-in fade-in">
+        <div className="space-y-6 animate-in fade-in">
+          {/* Date Range Selector Header/Row */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-50 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-200/60 dark:border-slate-800">
+            <div>
+              <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200 font-semibold">Select Analytics Window</h4>
+              <p className="text-xs text-slate-500 mt-0.5">Filter the Pipeline Summary Matrix by execution date</p>
+            </div>
+            
+            <div className="flex flex-wrap items-center gap-3">
+              {/* Preset Selector */}
+              <div className="relative">
+                <select
+                  value={datePreset}
+                  onChange={(e) => handlePresetChange(e.target.value)}
+                  className="appearance-none pl-3 pr-8 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-350 bg-white dark:bg-slate-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all cursor-pointer"
+                >
+                  <option value="24h">Last 24 Hours</option>
+                  <option value="7d">Last 7 Days</option>
+                  <option value="30d">Last 30 Days</option>
+                  <option value="custom">Custom Range</option>
+                </select>
+                <span className="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none text-base">expand_more</span>
+              </div>
+
+              {/* Custom Calendar Inputs */}
+              <div className="flex items-center gap-2">
+                <input
+                  type="date"
+                  value={analyticsFrom}
+                  max={localToday}
+                  onChange={(e) => handleDateChange('from', e.target.value)}
+                  className="text-xs font-bold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-2 shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                />
+                <span className="text-slate-400 font-bold text-xs">→</span>
+                <input
+                  type="date"
+                  value={analyticsTo}
+                  min={analyticsFrom}
+                  max={localToday}
+                  onChange={(e) => handleDateChange('to', e.target.value)}
+                  className="text-xs font-bold bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-2 shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm flex flex-col">
             <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex items-center justify-between">
               <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
@@ -1746,6 +1883,7 @@ function OperationsPage(): React.ReactElement {
             </ul>
           </div>
         </div>
+      </div>
       )}
 
       {/* ── Connectivity Tab ── */}
